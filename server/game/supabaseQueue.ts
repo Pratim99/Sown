@@ -6,6 +6,8 @@
  * client, which bypasses row-level security, so it must only run on the server.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { fromRow, type AppDatabase } from '../../src/shared/database';
+import type { Tables } from '../../src/shared/database.types';
 import type { GameMode } from '../../src/shared/match';
 import type { QueueEntry } from '../../src/shared/matchmaking';
 import type { OnlineGame } from '../../src/shared/protocol';
@@ -17,27 +19,27 @@ function check(error: { message: string } | null): void {
 }
 
 /** Reads a games row returned by pair_from_queue: NULL comes back as an object of nulls. */
-function asGame(row: unknown): OnlineGame | null {
-  const game = row as (OnlineGame & { code: string | null }) | null;
-  if (!game?.id) return null;
-  return { ...game, code: game.code ?? '' };
+function asGame(row: Tables<'games'> | null): OnlineGame | null {
+  if (!row?.id) return null;
+  return { ...fromRow<OnlineGame>(row), code: row.code ?? '' };
 }
 
 /** Creates a QueueStore that reads and writes through `db` (a service-role client). */
-export function supabaseQueue(db: SupabaseClient): QueueStore {
+export function supabaseQueue(db: SupabaseClient<AppDatabase>): QueueStore {
   return {
     /** Reads the player's queue row. */
     async getEntry(userId) {
       const { data, error } = await db.from('match_queue').select('*').eq('user_id', userId).maybeSingle();
       check(error);
-      return (data as QueueEntry | null) ?? null;
+      return data ? fromRow<QueueEntry>(data) : null;
     },
 
     /** Joins the queue or checks in, through enter_queue. */
     async enter(userId, mode, staleAfterMs) {
       const { data, error } = await db.rpc('enter_queue', { p_user: userId, p_mode: mode, p_stale_ms: staleAfterMs });
       check(error);
-      return data as QueueEntry;
+      if (!data) throw new Error('enter_queue returned no row');
+      return fromRow<QueueEntry>(data);
     },
 
     /** Lists waiting opponents through queue_candidates. */
@@ -46,7 +48,7 @@ export function supabaseQueue(db: SupabaseClient): QueueStore {
         p_user: me.user_id, p_mode: me.mode, p_min: minRating, p_max: maxRating, p_stale_ms: staleAfterMs, p_limit: limit,
       });
       check(error);
-      return (data ?? []) as QueueEntry[];
+      return (data ?? []).map(fromRow<QueueEntry>);
     },
 
     /** Pairs two waiting players through pair_from_queue. */
@@ -72,7 +74,7 @@ export function supabaseQueue(db: SupabaseClient): QueueStore {
       const { data, error } = await db.from('games').select('mode')
         .or(`dark.eq.${userId},light.eq.${userId}`).eq('status', 'active');
       check(error);
-      return ((data ?? []) as { mode: GameMode }[]).map((g) => g.mode);
+      return (data ?? []).map((g) => fromRow<{ mode: GameMode }>(g).mode);
     },
   };
 }

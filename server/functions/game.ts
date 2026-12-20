@@ -7,6 +7,7 @@
  * runtime-neutral handler.
  */
 import { createClient } from '@supabase/supabase-js';
+import type { AppDatabase } from '../../src/shared/database';
 import { handleRequest } from '../game/handler';
 import { supabaseRateLimiter } from '../game/supabaseRateLimiter';
 import { supabaseQueue } from '../game/supabaseQueue';
@@ -27,7 +28,7 @@ function env(...names: string[]): string {
   throw new Error(`Missing environment variable ${names.join(' or ')}`);
 }
 
-const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY'), {
+const db = createClient<AppDatabase>(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SECRET_KEY'), {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 

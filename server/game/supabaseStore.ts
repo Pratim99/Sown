@@ -6,6 +6,8 @@
  * function, start_game and commit_game_change, in one transaction.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { asJson, fromRow, type AppDatabase } from '../../src/shared/database';
+import type { Tables } from '../../src/shared/database.types';
 import type { Move, Player } from '../../src/core';
 import type { OnlineMatch } from '../../src/shared/match';
 import type { OnlineGame, OnlineResult } from '../../src/shared/protocol';
@@ -27,16 +29,14 @@ function check(error: { message: string } | null): void {
  * Reads a game row as an OnlineGame. Later games of a ranked match have no
  * invite code (NULL in the database); the protocol spells that ''.
  */
-function asGame(row: unknown): OnlineGame | null {
-  if (!row) return null;
-  const game = row as OnlineGame & { code: string | null };
+function asGame(row: Tables<'games'> | null): OnlineGame | null {
   // A composite-returning SQL function yields an object whose fields are all null when it returned NULL.
-  if (!game.id) return null;
-  return { ...game, code: game.code ?? '' };
+  if (!row?.id) return null;
+  return { ...fromRow<OnlineGame>(row), code: row.code ?? '' };
 }
 
 /** Creates a GameStore that reads and writes through `db` (a service-role client). */
-export function supabaseStore(db: SupabaseClient): GameStore {
+export function supabaseStore(db: SupabaseClient<AppDatabase>): GameStore {
   /** Loads at most one game matching `column = value`. */
   const getBy = async (column: 'id' | 'code', value: string): Promise<OnlineGame | null> => {
     // Postgres rejects a malformed uuid with an error; that is simply "no such game".
@@ -71,7 +71,7 @@ export function supabaseStore(db: SupabaseClient): GameStore {
     /** Appends a move / ends the game (and moves its match on) through the atomic SQL function. */
     async commit(id: string, expected: number, move: Move | null, toMove: Player, result: OnlineResult | null, match?: MatchUpdate | null) {
       const { data, error } = await db.rpc('commit_game_change', {
-        p_game: id, p_expected: expected, p_move: move, p_to_move: toMove, p_result: result, p_match: match ?? null,
+        p_game: id, p_expected: expected, p_move: asJson(move), p_to_move: toMove, p_result: asJson(result), p_match: asJson(match ?? null),
       });
       check(error);
       return asGame(data);
@@ -82,7 +82,7 @@ export function supabaseStore(db: SupabaseClient): GameStore {
       if (!UUID.test(id)) return null;
       const { data, error } = await db.from('matches').select('*').eq('id', id).maybeSingle();
       check(error);
-      return data as OnlineMatch | null;
+      return data ? fromRow<OnlineMatch>(data) : null;
     },
 
     /** Records activity through touch_game_activity, which stamps it with the database's clock. */
@@ -96,12 +96,12 @@ export function supabaseStore(db: SupabaseClient): GameStore {
       if (!UUID.test(gameId)) return null;
       const { data, error } = await db.from('game_activity').select('active_at').eq('game_id', gameId).eq('user_id', userId).maybeSingle();
       check(error);
-      return (data as { active_at: string } | null)?.active_at ?? null;
+      return data?.active_at ?? null;
     },
 
     /** Creates a rematch offer and links the finished game to it (or returns its existing rematch), through the atomic SQL function. */
     async offerRematch(oldId: string, offer: RematchOffer) {
-      const { data, error } = await db.rpc('offer_rematch', { p_old: oldId, p_offer: offer });
+      const { data, error } = await db.rpc('offer_rematch', { p_old: oldId, p_offer: asJson(offer) });
       check(error);
       const game = asGame(data);
       if (!game) throw new Error(`offer_rematch returned nothing for game ${oldId}`);

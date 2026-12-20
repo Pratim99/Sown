@@ -31,6 +31,11 @@ jobs:
       - run: npm run build:functions
       - name: Start local Supabase
         run: npx supabase start -x vector,imgproxy,logflare,supavisor,storage-api,studio,postgres-meta
+      - name: Database types match the migrations
+        # src/shared/database.types.ts is generated from the schema; this fails,
+        # showing the difference, if a migration changed it and nobody ran
+        # `npm run db:types`.
+        run: npm run db:types -- --check
       - name: Match hosted projects (no automatic table grants)
         # Hosted Supabase projects do not open new tables to the API roles by
         # default, but the local stack does. Remove those grants, then re-apply
