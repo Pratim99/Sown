@@ -17,8 +17,8 @@
  *  - Textures are painted procedurally (textures.ts); nothing is downloaded.
  */
 import {
-  ACESFilmicToneMapping, Color, DirectionalLight, Group, HemisphereLight, PCFShadowMap, PMREMGenerator,
-  Plane, Raycaster, SRGBColorSpace, Scene, Vector2, Vector3, WebGLRenderer,
+  ACESFilmicToneMapping, Color, DirectionalLight, HemisphereLight, PCFShadowMap, PMREMGenerator,
+  Plane, Raycaster, SRGBColorSpace, Scene, Vector2, Vector3, WebGLRenderer, type Group,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { cloneState, sowPath, type Cell, type GameState, type Player, type SowMove } from '../../../core';

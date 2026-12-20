@@ -20,7 +20,7 @@
  * The training run lives in training/; this module is shared by the trainer
  * and the in-browser search so both compute exactly the same features.
  */
-import { CENTER_W, DRAW, FIELD, FastBoard, NO_RESULT, WELL } from './fastboard';
+import { CENTER_W, DRAW, FIELD, NO_RESULT, WELL, type FastBoard } from './fastboard';
 import { bestWellGain, terminalScore } from './evaluate';
 import { OUTER_WELLS } from '../core';
 import { LEARNED_WEIGHTS } from './learnedWeights';

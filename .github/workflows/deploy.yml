@@ -1,7 +1,8 @@
 # On every push to main:
-#   1. backend: applies database migrations and deploys the `game` server
-#      function to Supabase (skipped until the Supabase secrets are set);
-#   2. build:   tests and builds the site, with the online settings baked in;
+#   1. backend: lints and tests the code (always), then applies database
+#      migrations and deploys the `game` server function to Supabase (skipped
+#      until the Supabase secrets are set);
+#   2. build:   type-checks and builds the site, with the online settings baked in;
 #   3. deploy:  publishes the site to Cloudflare Pages once Cloudflare is set
 #      up, otherwise to GitHub Pages as before;
 #   4. redirect: with Cloudflare, the old GitHub Pages address
@@ -42,19 +43,21 @@ jobs:
       # tests never see them.
       CONFIGURED: ${{ secrets.SUPABASE_ACCESS_TOKEN != '' && vars.SUPABASE_PROJECT_REF != '' }}
     steps:
+      # The tests run here once, whether or not Supabase is set up; the build
+      # job waits for this one and does not repeat them.
       - uses: actions/checkout@v4
-        if: env.CONFIGURED == 'true'
       - uses: actions/setup-node@v4
-        if: env.CONFIGURED == 'true'
         with:
           node-version: 22
           cache: npm
-      - name: Install, test and bundle the server function
-        if: env.CONFIGURED == 'true'
+      - name: Install, lint and test
         run: |
           npm ci
+          npm run lint
           npm test
-          npm run build:functions
+      - name: Bundle the server function
+        if: env.CONFIGURED == 'true'
+        run: npm run build:functions
       - name: Deploy database and server function
         if: env.CONFIGURED == 'true'
         env:
@@ -84,7 +87,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      # Tested by the backend job; `npm run build` type-checks before bundling.
       - run: npm run build
       # Cloudflare Pages when its token and account are set, otherwise GitHub Pages.
       - id: target

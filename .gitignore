@@ -8,3 +8,4 @@ dist/
 supabase/functions/*/index.js
 supabase/.temp/
 supabase/.branches/
+coverage/

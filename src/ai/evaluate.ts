@@ -23,7 +23,7 @@
  * which side moved last.
  */
 import {
-  CENTER_W, DIR_STEP, DRAW, FIELD, FastBoard, MAX_STEPS, NO_RESULT, WELL,
+  CENTER_W, DIR_STEP, DRAW, FIELD, MAX_STEPS, NO_RESULT, WELL, type FastBoard,
 } from './fastboard';
 
 /** Score of a won game (minus the turn number, so faster wins score higher). */

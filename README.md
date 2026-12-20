@@ -24,7 +24,7 @@ setup steps are in [MOBILE.md](MOBILE.md).
 
 ## Quick start
 
-You need Node.js 18 or newer.
+You need Node.js 22 or newer (what CI uses; the mobile app build needs 24).
 
 ```bash
 npm install
@@ -40,6 +40,8 @@ Other scripts:
 | `npm run preview` | Serve the built `dist/` folder locally |
 | `npm test` | Run the Vitest suite (about 5 seconds) |
 | `npm run typecheck` | Run the TypeScript compiler in strict mode, no output |
+| `npm run lint` | Lint with oxlint (`.oxlintrc.json`), then check that every function and method has a comment saying what it does (`scripts/check-comments.mjs`) |
+| `npm run test:coverage` | The Vitest suite with coverage; fails if a logic folder drops below its floor (`COVERAGE_FLOORS` in `vite.config.ts`) |
 | `npm run test:e2e:matchmaking` | Two browsers find each other with **Find opponent** (same setup as `test:e2e`) |
 | `npm run test:e2e:abandon` | A player walks away from a ranked match and loses it, in real time (about 2.5 minutes) |
 | `npm run build:functions` | Bundle the online server function for Supabase |
@@ -206,7 +208,9 @@ sown/
 │   ├── headers.ts          Security headers (CSP and others) written to dist/_headers at build
 │   ├── serviceWorker.ts    The service worker's cache name, set from each build's files
 │   └── redirectPage.ts     The "Sown has moved" page that replaces the old GitHub Pages copy
+├── .oxlintrc.json          Lint rules (oxlint): correctness, ===, no `any`, type-only imports, no import cycles
 ├── scripts/
+│   ├── check-comments.mjs  Fails if a function or method has no comment saying what it does
 │   ├── build-functions.mjs Bundles server/functions/*.ts into supabase/functions/*/index.js
 │   └── build-redirect.mjs  Writes the redirect site for the old GitHub Pages address
 ├── server/                 Online play, server side (runs as a Supabase Edge Function)
