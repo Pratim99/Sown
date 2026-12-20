@@ -39,7 +39,7 @@ Other scripts:
 | `npm run build` | Type-check, then build a static site into `dist/` |
 | `npm run preview` | Serve the built `dist/` folder locally |
 | `npm test` | Run the Vitest suite (about 5 seconds) |
-| `npm run typecheck` | Run the TypeScript compiler in strict mode, no output |
+| `npm run typecheck` | Run the TypeScript compiler in strict mode, no output; then again on `server/` without browser types (`server/tsconfig.json`) |
 | `npm run lint` | Lint with oxlint (`.oxlintrc.json`), then check that every function and method has a comment saying what it does (`scripts/check-comments.mjs`) |
 | `npm run test:coverage` | The Vitest suite with coverage; fails if a logic folder drops below its floor (`COVERAGE_FLOORS` in `vite.config.ts`) |
 | `npm run test:e2e:matchmaking` | Two browsers find each other with **Find opponent** (same setup as `test:e2e`) |
@@ -199,6 +199,8 @@ browser then ends the game for them, so nobody has to watch a whole clock run do
 
 ## Project structure
 
+The rules for what may import what, and where new code goes, are in [docs/architecture.md](docs/architecture.md).
+
 ```
 sown/
 ├── index.html              Page shell: top bar, board (as large as the window allows), panel with board toolbar
@@ -208,7 +210,8 @@ sown/
 │   ├── headers.ts          Security headers (CSP and others) written to dist/_headers at build
 │   ├── serviceWorker.ts    The service worker's cache name, set from each build's files
 │   └── redirectPage.ts     The "Sown has moved" page that replaces the old GitHub Pages copy
-├── .oxlintrc.json          Lint rules (oxlint): correctness, ===, no `any`, type-only imports, no import cycles
+├── .oxlintrc.json          Lint rules (oxlint): correctness, ===, no `any`, type-only imports, no import cycles,
+│                           and the code boundaries (server and src/shared never import browser-only code)
 ├── scripts/
 │   ├── check-comments.mjs  Fails if a function or method has no comment saying what it does
 │   ├── build-functions.mjs Bundles server/functions/*.ts into supabase/functions/*/index.js
@@ -239,13 +242,15 @@ sown/
 │   │   ├── board.ts        Geometry: ring vs field, wells, 8 directions, cell names, sow paths
 │   │   ├── rules.ts        newGame, legalMoves, applyMove, ownership, win and fallback scoring
 │   │   └── index.ts        Public entry point for the engine
-│   ├── online/             Online play, browser side (no DOM)
-│   │   ├── protocol.ts     Shared with the server: game row, requests, move parsing, replay
-│   │   ├── match.ts        Shared: best-of-5 rules (colours, points, when a match is decided)
-│   │   ├── rating.ts       Shared: Elo rules (match score by margin, K-factors, floor, provisional "?")
-│   │   ├── turnClock.ts    Shared: the chess clocks (15+10 casual, 10+5 ranked), time left, timeouts
-│   │   ├── matchmaking.ts  Shared: who may be paired (widening Elo range, heartbeats, choice of opponent)
-│   │   ├── presence.ts     Shared: when an idle player counts as having left (2 minutes in their turn)
+│   ├── shared/             Online rules the browser and the server both run (no DOM, no Supabase;
+│   │   │                   server/tsconfig.json type-checks it without browser types)
+│   │   ├── protocol.ts     Game row, requests, move parsing, replay
+│   │   ├── match.ts        Best-of-5 rules (colours, points, when a match is decided)
+│   │   ├── rating.ts       Elo rules (match score by margin, K-factors, floor, provisional "?")
+│   │   ├── turnClock.ts    The chess clocks (15+10 casual, 10+5 ranked), time left, timeouts
+│   │   ├── matchmaking.ts  Who may be paired (widening Elo range, heartbeats, choice of opponent)
+│   │   └── presence.ts     When an idle player counts as having left (2 minutes in their turn)
+│   ├── online/             Online play, browser side only (no DOM)
 │   │   ├── backend.ts      OnlineBackend: accounts, profiles, leaderboard, requests, live updates
 │   │   ├── turnstile.ts    Cloudflare Turnstile: loads the script, runs the "are you human?" check
 │   │   ├── authRedirect.ts Reads what an account email's link (password reset, confirm email) brought back
@@ -476,7 +481,7 @@ Everything respects the system "reduce motion" setting.
 `src/brand.ts`, so a rename touches one file. The top bar shows the wordmark
 (`ui/Wordmark.ts`): a small logomark (a blue felt cup in a gold ring holding one bead,
 as on the entry ring) beside the name set in the UI typeface. Saved preferences
-(mode, board style, current online game) are stored under `sown.*` keys by `ui/storage.ts`;
+(mode, board style, current online game) are stored under `sown.*` keys by `platform/storage.ts`;
 values a player saved under the old `five-wells.*` keys are moved over the first time they
 are read, so nobody loses their settings after the rename.
 
@@ -538,7 +543,7 @@ used off the mover's clock (using the database's own clock), adds the increment 
 the other clock. The game function checks the mover's clock before every move (allowing 5
 seconds for network delay) and refuses a late move as a loss on time; a `timeout` request
 from either browser ends a game whose clock ran out. The time controls live in
-`src/online/turnClock.ts`.
+`src/shared/turnClock.ts`.
 
 **Ranked matches.** A `matches` row holds players A (creator) and B, the colour A plays in
 game 1, the points (in half-points) and the result. Joining a ranked game starts its match
@@ -548,11 +553,11 @@ swapped and fresh clocks, or the match result) and `commit_game_change` applies 
 same transaction as the final move, so a match can never be left between games. The
 finished game's `next_game` points at the new one, and its live update tells both
 browsers. The new game's `turn_started_at` is set `BETWEEN_GAMES_MS` (30 s,
-`src/online/match.ts`) in the future, so the clock (`timeLeft`) and the leave rule
+`src/shared/match.ts`) in the future, so the clock (`timeLeft`) and the leave rule
 (`presence.ts`) both wait for the break; a first move during the break moves it to now.
 
 **Ratings.** Only ranked matches are rated. When a match is decided, the game function
-works out player A's score from the margin (`matchScore` in `src/online/rating.ts`) and
+works out player A's score from the margin (`matchScore` in `src/shared/rating.ts`) and
 `commit_game_change` passes it to `rate_match`, which updates both players' Elo ratings,
 each with their own K-factor (40 while provisional, 20 after 10 matches), keeps them at
 or above 100, records both changes in `rating_history`, and updates win/loss/draw counts,
@@ -566,7 +571,7 @@ database's clock) in `game_activity`, a table of its own so the reports are not 
 both players like changes to `games` are. A player to move counts as gone once the later of
 their turn's start and their last report is more than 2 minutes and 15 seconds old (the extra
 15 seconds covers the gap between reports and network delay, so nobody is counted as gone
-sooner than 2 minutes after last touching the page; `src/online/presence.ts`). Once a turn has
+sooner than 2 minutes after last touching the page; `src/shared/presence.ts`). Once a turn has
 run that long, the opponent's browser sends `abandon` every 10 seconds; the server checks the
 stored activity, refuses while the player is still there, and otherwise ends the game with
 the reason `abandon`. In a ranked match it passes the leaver as the player conceding the
@@ -592,7 +597,7 @@ forward animates the next move, stepping back reloads the position.
 started and when they last checked in. Their browser sends `seek` every 5 seconds; each one
 refreshes `seen_at` (the heartbeat) and runs a pairing attempt in the game function
 (`server/game/matchmaking.ts`). The rules of who fits whom are pure functions shared with
-the browser (`src/online/matchmaking.ts`): the ranked range starts at 100 points and widens
+the browser (`src/shared/matchmaking.ts`): the ranked range starts at 100 points and widens
 by 50 every 5 seconds, anyone after 60 seconds; both players must be inside each other's
 range; the closest rating wins, then the longest wait. Casual is first come, first served.
 Players not heard from for 15 seconds are skipped and start a fresh wait when they return.

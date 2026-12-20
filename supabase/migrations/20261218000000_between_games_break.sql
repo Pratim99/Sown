@@ -1,8 +1,8 @@
 -- A break between the games of a ranked match. The next game is still
 -- created, already active, the moment a game ends, but its first player's
--- clock (Dark's) starts BETWEEN_GAMES_MS (src/online/match.ts, 30 s) later,
+-- clock (Dark's) starts BETWEEN_GAMES_MS (src/shared/match.ts, 30 s) later,
 -- or at their first move if that comes sooner. Until then the clock shows
--- the full bank and the leave rule (src/online/presence.ts) does not count
+-- the full bank and the leave rule (src/shared/presence.ts) does not count
 -- them idle, since both measure from turn_started_at.
 --
 -- * The game server function passes the break as p_match.next.start_delay_ms;

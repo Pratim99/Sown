@@ -1,5 +1,5 @@
 /**
- * Players who leave a game (see src/online/presence.ts): a seated player's
+ * Players who leave a game (see src/shared/presence.ts): a seated player's
  * browser reports activity while they use the page, and the opponent of a
  * player who has been idle for 2 minutes in their own turn may end the game.
  * A casual game is then lost by the player who left. In a ranked match the
@@ -7,8 +7,8 @@
  * who stayed (the same as conceding the match).
  */
 import { opponent } from '../../src/core';
-import { hasLeft } from '../../src/online/presence';
-import { sideOf, type OnlineGame } from '../../src/online/protocol';
+import { hasLeft } from '../../src/shared/presence';
+import { sideOf, type OnlineGame } from '../../src/shared/protocol';
 import { ServiceError, endGame, mustGet, type Clock, type GameStore } from './service';
 
 /** Records that `userId`, seated in active game `gameId`, is using the page. Returns the game. */

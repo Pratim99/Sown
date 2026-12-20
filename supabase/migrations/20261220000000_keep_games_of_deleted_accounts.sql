@@ -7,7 +7,7 @@
 -- `on delete set null`; created_by now works the same way.
 --
 -- * created_by may be null from now on: "the creator deleted their account".
---   Code that reads it (src/online/protocol.ts, server/game/service.ts) treats
+--   Code that reads it (src/shared/protocol.ts, server/game/service.ts) treats
 --   null as nobody, so only the invited player can still join a waiting game.
 -- * delete_my_account() first removes the caller's own still-waiting games
 --   (an open invite or a rematch offer nobody has joined). Nobody played

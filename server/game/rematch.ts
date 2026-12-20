@@ -10,8 +10,8 @@
  * game); the player who offered may withdraw it the same way. If both
  * players ask for a rematch at once, the second request accepts the first.
  */
-import { sideOf, type OnlineGame } from '../../src/online/protocol';
-import { TIME_CONTROLS } from '../../src/online/turnClock';
+import { sideOf, type OnlineGame } from '../../src/shared/protocol';
+import { TIME_CONTROLS } from '../../src/shared/turnClock';
 import { ServiceError, mustGet, type GameStore } from './service';
 
 /**

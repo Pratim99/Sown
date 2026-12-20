@@ -1,11 +1,11 @@
 /**
- * Tests for saved preferences (src/ui/storage.ts): keys are namespaced under
+ * Tests for saved preferences (src/platform/storage.ts): keys are namespaced under
  * the game's name, values saved under the pre-rename "five-wells" keys are
  * carried over exactly once, and broken or missing storage never throws.
  */
 import { describe, expect, it } from 'vitest';
 import { GAME_NAME, LEGACY_STORAGE_PREFIX, STORAGE_PREFIX } from '../src/brand';
-import { legacyStorageKey, readSaved, storageKey, writeSaved, type KeyValueStore } from '../src/ui/storage';
+import { legacyStorageKey, readSaved, storageKey, writeSaved, type KeyValueStore } from '../src/platform/storage';
 
 /** A Map-backed stand-in for localStorage that behaves like the real API. */
 class MemoryStore implements KeyValueStore {

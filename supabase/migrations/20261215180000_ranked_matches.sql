@@ -12,7 +12,7 @@
 --   ends a turn, the time the mover used is taken off their clock and
 --   increment_ms is added. Casual games start at 15 minutes + 10 seconds,
 --   ranked games at 10 minutes + 5 seconds (TIME_CONTROLS in
---   src/online/turnClock.ts; the server sets both columns on every new game).
+--   src/shared/turnClock.ts; the server sets both columns on every new game).
 --   The game server function refuses a move once a clock is empty and ends
 --   the game on time.
 -- * What happens to the match (points, next game, final result) is decided by

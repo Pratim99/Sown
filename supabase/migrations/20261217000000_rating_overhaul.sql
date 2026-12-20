@@ -1,6 +1,6 @@
 -- Ratings that settle faster for new players, steadier for established
 -- ones, credit the margin of a match, never go below 100, and keep a history.
--- The rules and their reasons are in src/online/rating.ts; this file applies
+-- The rules and their reasons are in src/shared/rating.ts; this file applies
 -- them atomically when a ranked match ends.
 --
 -- * K-factor per player: 40 for their first 10 rated matches (provisional),

@@ -15,8 +15,8 @@
  * lists anyone who gained rating this week, so a newcomer can show up there
  * from their first ranked match. The season board follows seasons.ts.
  */
-import type { Profile } from './protocol';
-import { LEADERBOARD_MIN_MATCHES } from './rating';
+import type { Profile } from '../shared/protocol';
+import { LEADERBOARD_MIN_MATCHES } from '../shared/rating';
 import { SEASON_MIN_MATCHES } from './seasons';
 
 /** Days counted by the climbers board. */

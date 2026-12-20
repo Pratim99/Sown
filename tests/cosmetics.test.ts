@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CATALOG, STAT_LABELS, emptyStats, itemById, itemsOfKind } from '../src/cosmetics/catalog';
 import { addGuestGame, clearGuestProgress, guestStats, readGuestProgress } from '../src/cosmetics/guestProgress';
 import { earnedIds, newlyEarned, progressOf } from '../src/cosmetics/progress';
-import type { KeyValueStore } from '../src/ui/storage';
+import type { KeyValueStore } from '../src/platform/storage';
 
 /** Every migration's SQL, by file name (Vite reads them at test time). */
 const MIGRATIONS = import.meta.glob<string>('../supabase/migrations/*.sql', { query: '?raw', import: 'default', eager: true });

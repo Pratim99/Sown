@@ -4,7 +4,7 @@
  *
  * A player looking for a game sends `seek` every few seconds. Each call
  * keeps their place in the queue (a heartbeat) and tries to pair them with a
- * waiting player using the rules in src/online/matchmaking.ts (first come,
+ * waiting player using the rules in src/shared/matchmaking.ts (first come,
  * first served for casual; closest Elo rating within a range that widens with
  * waiting for ranked). Pairing is one atomic database step that checks both
  * players are still waiting, creates the game (and, for ranked, its match)
@@ -20,13 +20,13 @@
  * unit-tested with an in-memory queue and runs on Supabase unchanged.
  */
 import type { Player } from '../../src/core';
-import type { GameMode } from '../../src/online/match';
+import type { GameMode } from '../../src/shared/match';
 import {
   CANDIDATE_LIMIT, MAX_ACTIVE_GAMES_TO_SEEK, STALE_AFTER_MS, pickOpponent, rangeOf, seekStatus,
   type QueueEntry, type SeekStatus,
-} from '../../src/online/matchmaking';
-import type { OnlineGame } from '../../src/online/protocol';
-import { TIME_CONTROLS } from '../../src/online/turnClock';
+} from '../../src/shared/matchmaking';
+import type { OnlineGame } from '../../src/shared/protocol';
+import { TIME_CONTROLS } from '../../src/shared/turnClock';
 import { ServiceError, secureRandom, type Clock, type GameStore, type RandomSource } from './service';
 
 /** The game two queued players are put into. */

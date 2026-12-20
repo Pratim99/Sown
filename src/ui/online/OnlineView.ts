@@ -7,10 +7,10 @@
 import { PLAYER_NAMES, type Player } from '../../core';
 import {
   BETWEEN_GAMES_MS, MATCH_GAMES, formatPoints, matchOutcome, otherRole, roleOnSide, type GameMode, type MatchRole, type OnlineMatch,
-} from '../../online/match';
-import { USERNAME_PATTERN, type OnlineGame, type Profile } from '../../online/protocol';
-import { LEADERBOARD_MIN_MATCHES, PROVISIONAL_MATCHES, formatRating, isProvisional } from '../../online/rating';
-import { TIME_CONTROLS, describeTimeControl, formatClock } from '../../online/turnClock';
+} from '../../shared/match';
+import { USERNAME_PATTERN, type OnlineGame, type Profile } from '../../shared/protocol';
+import { LEADERBOARD_MIN_MATCHES, PROVISIONAL_MATCHES, formatRating, isProvisional } from '../../shared/rating';
+import { TIME_CONTROLS, describeTimeControl, formatClock } from '../../shared/turnClock';
 import type { CaptchaStatus } from '../../online/turnstile';
 import type { AuthProviders } from '../../online/backend';
 import { flairBadge, titleLine } from '../cosmetics/badges';

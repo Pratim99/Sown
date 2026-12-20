@@ -1,5 +1,5 @@
 /**
- * The chess clocks of online games (src/online/turnClock.ts, enforced in
+ * The chess clocks of online games (src/shared/turnClock.ts, enforced in
  * server/game/service.ts and server/game/timeout.ts): casual 15 min + 10 s,
  * ranked 10 min + 5 s. A player's clock runs only on their own turn, each sow
  * that ends a turn charges the time used and adds the increment, a late move
@@ -10,11 +10,11 @@ import { legalMoves } from '../../src/core';
 import { parseRequest } from '../../server/game/handler';
 import { ServiceError, createGame, joinGame, playMove, secureRandom } from '../../server/game/service';
 import { claimTimeout } from '../../server/game/timeout';
-import { replay, type OnlineGame } from '../../src/online/protocol';
+import { replay, type OnlineGame } from '../../src/shared/protocol';
 import {
   CLOCK_GRACE_SECONDS, TIME_CONTROLS, describeTimeControl, formatClock, timeLeft, turnTimeLeft, turnTimedOut,
-} from '../../src/online/turnClock';
-import type { GameMode } from '../../src/online/match';
+} from '../../src/shared/turnClock';
+import type { GameMode } from '../../src/shared/match';
 import { MemoryStore } from './memoryStore';
 
 /** Expects `promise` to reject with a ServiceError carrying `code`. */

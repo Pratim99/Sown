@@ -5,8 +5,8 @@
  * backend (tests/online/history.test.ts).
  */
 import type { Player } from '../../core';
-import { formatPoints, roleOf, type GameMode, type OnlineMatch } from '../../online/match';
-import { sideOf, type OnlineGame } from '../../online/protocol';
+import { formatPoints, roleOf, type GameMode, type OnlineMatch } from '../../shared/match';
+import { sideOf, type OnlineGame } from '../../shared/protocol';
 
 /** How a recent game or match ended for the local player. */
 export type Outcome = 'won' | 'lost' | 'drawn';

@@ -11,13 +11,13 @@ import { authReturnUrl, readAuthRedirect, type AuthRedirect } from './authRedire
 import type { OnlineConfig } from './config';
 import { currentPlatform, type Platform } from '../platform/app';
 import { nativeIdToken, nativeSignOut, type NativeProvider } from './nativeSignIn';
-import type { GameMode, OnlineMatch } from './match';
-import type { SeekStatus } from './matchmaking';
-import type { GameErrorCode, GameRequest, GameResponse, OnlineGame, Profile } from './protocol';
+import type { GameMode, OnlineMatch } from '../shared/match';
+import type { SeekStatus } from '../shared/matchmaking';
+import type { GameErrorCode, GameRequest, GameResponse, OnlineGame, Profile } from '../shared/protocol';
 import type { Gain, PlayerStats } from './leaderboards';
 import { emptyStats, type CosmeticKind, type RewardStats, type StatKey } from '../cosmetics/catalog';
 import type { AiLevel } from '../ai/client';
-import { LEADERBOARD_MIN_MATCHES } from './rating';
+import { LEADERBOARD_MIN_MATCHES } from '../shared/rating';
 import type { Trophy } from './seasons';
 
 /** The reply to a matchmaking request: the game once paired, or the search's status (null: not searching). */

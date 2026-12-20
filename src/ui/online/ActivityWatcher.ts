@@ -1,7 +1,7 @@
 /**
  * Notices whether the player is using the page (mouse, touch, keys, wheel or
  * scrolling) and reports it to the server while they are seated in an active
- * online game, at most every ACTIVITY_REPORT_MS (see src/online/presence.ts).
+ * online game, at most every ACTIVITY_REPORT_MS (see src/shared/presence.ts).
  * A player who stops using the page, or closes it, stops reporting; once
  * they have been idle for 2 minutes in their own turn, their opponent may
  * end the game.
@@ -9,7 +9,7 @@
  * No DOM of its own: the OnlineCoordinator says which game to report for
  * and asks how long the player has been idle, to warn them in time.
  */
-import { ACTIVITY_REPORT_MS } from '../../online/presence';
+import { ACTIVITY_REPORT_MS } from '../../shared/presence';
 
 /** The page events that count as using the page. */
 const ACTIVITY_EVENTS = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;

@@ -13,7 +13,7 @@
  * shown board can catch up instantly.
  */
 import type { Cell, GameState, Player, SowMove } from '../../core';
-import { readSaved, writeSaved } from '../storage';
+import { readSaved, writeSaved } from '../../platform/storage';
 import { animateEl } from './motion';
 import { BoardView } from './svg/BoardView';
 import type { Board3D } from './three/Board3D';

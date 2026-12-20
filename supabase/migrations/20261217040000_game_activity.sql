@@ -1,4 +1,4 @@
--- Players who leave a game (see src/online/presence.ts and server/game/abandon.ts).
+-- Players who leave a game (see src/shared/presence.ts and server/game/abandon.ts).
 --
 -- While a seated player uses the game page, their browser reports activity
 -- every few seconds; the game server function stores the time here. The

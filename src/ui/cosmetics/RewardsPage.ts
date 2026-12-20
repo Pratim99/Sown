@@ -8,7 +8,7 @@
  */
 import { itemsOfKind, type CosmeticItem, type CosmeticKind } from '../../cosmetics/catalog';
 import { progressOf } from '../../cosmetics/progress';
-import { START_RATING } from '../../online/rating';
+import { START_RATING } from '../../shared/rating';
 import { clearChildren, htmlEl, svgEl } from '../dom';
 import { flairIcon } from './badges';
 import type { Rewards, RewardsState } from './Rewards';

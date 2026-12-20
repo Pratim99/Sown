@@ -1,5 +1,5 @@
 /**
- * The rating rules in src/online/rating.ts: match scores by margin,
+ * The rating rules in src/shared/rating.ts: match scores by margin,
  * provisional and established K-factors, the rating floor and the "?" shown
  * on provisional ratings. The database applies the same rules (rate_match);
  * tests/online/rankedMatch.integration.test.ts checks it agrees.
@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ESTABLISHED_K, PROVISIONAL_K, PROVISIONAL_MATCHES, RATING_FLOOR,
   expectedScore, formatRating, isProvisional, kFactor, matchScore, ratingChange,
-} from '../../src/online/rating';
+} from '../../src/shared/rating';
 
 describe('match scores', () => {
   it('gives the winner their share of the points', () => {

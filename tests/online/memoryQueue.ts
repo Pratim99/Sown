@@ -5,10 +5,10 @@
  * are both still waiting, ranked pairing creating a match whose player A
  * waited longer) and creates games in a MemoryStore, using its clock.
  */
-import type { GameMode } from '../../src/online/match';
-import type { QueueEntry } from '../../src/online/matchmaking';
-import type { OnlineMatch } from '../../src/online/match';
-import type { OnlineGame } from '../../src/online/protocol';
+import type { GameMode } from '../../src/shared/match';
+import type { QueueEntry } from '../../src/shared/matchmaking';
+import type { OnlineMatch } from '../../src/shared/match';
+import type { OnlineGame } from '../../src/shared/protocol';
 import type { PairSpec, QueueStore } from '../../server/game/matchmaking';
 import type { MemoryStore } from './memoryStore';
 

@@ -4,8 +4,8 @@
  * local player's side, and the rematch states a finished game can show.
  */
 import { describe, expect, it } from 'vitest';
-import type { OnlineMatch } from '../../src/online/match';
-import type { OnlineGame } from '../../src/online/protocol';
+import type { OnlineMatch } from '../../src/shared/match';
+import type { OnlineGame } from '../../src/shared/protocol';
 import { recentEntries, rematchState, toRecentItem } from '../../src/ui/online/history';
 
 /** A finished game row: alice Dark, bob Light, Dark won, unless `fields` say otherwise. */
