@@ -1,11 +1,11 @@
 /**
  * Unit tests for the best-of-5 match rules shared by server and browser
- * (src/online/match.ts): colours, points, and when a match is decided.
+ * (src/shared/match.ts): colours, points, and when a match is decided.
  */
 import { describe, expect, it } from 'vitest';
 import {
   MATCH_GAMES, addGameResult, formatPoints, leaderOf, matchOutcome, otherRole, roleOf, roleOnSide, sideOfA,
-} from '../../src/online/match';
+} from '../../src/shared/match';
 
 describe('match colours', () => {
   it('swaps colours every game, starting from the creator\'s choice', () => {

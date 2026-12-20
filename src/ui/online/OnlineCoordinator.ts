@@ -34,19 +34,19 @@ import { PLAYER_NAMES, type Move, type Player } from '../../core';
 import { withoutAuthParams } from '../../online/authRedirect';
 import { OnlineError, loadBackend, type AuthProviders, type AuthUser, type OnlineBackend } from '../../online/backend';
 import type { OnlineConfig } from '../../online/config';
-import { roleOf, type GameMode, type OnlineMatch } from '../../online/match';
-import { isNewer, normalizeCode, sideOf, type GameRequest, type OnlineGame, type Profile } from '../../online/protocol';
-import { formatRating } from '../../online/rating';
+import { roleOf, type GameMode, type OnlineMatch } from '../../shared/match';
+import { isNewer, normalizeCode, sideOf, type GameRequest, type OnlineGame, type Profile } from '../../shared/protocol';
+import { formatRating } from '../../shared/rating';
 import { isNativeApp, shareableBase } from '../../platform/app';
 import { SignInCancelled } from '../../online/nativeSignIn';
 import { Captcha, loadTurnstile } from '../../online/turnstile';
-import { readSaved, writeSaved } from '../storage';
+import { readSaved, writeSaved } from '../../platform/storage';
 import { OnlineView, describeEnd, type MatchModel, type OnlineActions } from './OnlineView';
-import { clockStartsInMs, timeLeft, turnTimedOut } from '../../online/turnClock';
+import { clockStartsInMs, timeLeft, turnTimedOut } from '../../shared/turnClock';
 import { Matchmaker } from './Matchmaker';
 import { ActivityWatcher } from './ActivityWatcher';
 import { recentEntries, rematchState, toRecentItem } from './history';
-import { IDLE_LIMIT_MS, IDLE_WARNING_MS, mayHaveLeft } from '../../online/presence';
+import { IDLE_LIMIT_MS, IDLE_WARNING_MS, mayHaveLeft } from '../../shared/presence';
 
 /** The local player's place in the online game on the board. */
 export interface OnlineSeat {

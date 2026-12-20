@@ -8,7 +8,7 @@
  * first wins cannot place a newcomer. Everyone starts at 1200, in Silver, so
  * a few wins reach Gold and a few losses drop to Bronze.
  */
-import { LEADERBOARD_MIN_MATCHES } from './rating';
+import { LEADERBOARD_MIN_MATCHES } from '../shared/rating';
 
 /** The tiers, lowest first. */
 export type TierId = 'bronze' | 'silver' | 'gold' | 'lapis' | 'master';

@@ -6,9 +6,9 @@
  * client, which bypasses row-level security, so it must only run on the server.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { GameMode } from '../../src/online/match';
-import type { QueueEntry } from '../../src/online/matchmaking';
-import type { OnlineGame } from '../../src/online/protocol';
+import type { GameMode } from '../../src/shared/match';
+import type { QueueEntry } from '../../src/shared/matchmaking';
+import type { OnlineGame } from '../../src/shared/protocol';
 import type { PairSpec, QueueStore } from './matchmaking';
 
 /** Throws a plain Error for an unexpected database failure (reported as server_error). */

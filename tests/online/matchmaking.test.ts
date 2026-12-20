@@ -1,6 +1,6 @@
 /**
  * Unit tests for matchmaking: the pairing rules shared by browser and server
- * (src/online/matchmaking.ts), the server's seek / unseek flow
+ * (src/shared/matchmaking.ts), the server's seek / unseek flow
  * (server/game/matchmaking.ts) over an in-memory queue, and the requests
  * through the HTTP handler. The same flows run against a real database in
  * matchmaking.integration.test.ts.
@@ -11,9 +11,9 @@ import { seek, unseek, type SeekOutcome } from '../../server/game/matchmaking';
 import { ServiceError, createGame, joinGame, resign } from '../../server/game/service';
 import {
   HEARTBEAT_MS, MAX_ACTIVE_GAMES_TO_SEEK, STALE_AFTER_MS, canPair, pickOpponent, ratingRange, type QueueEntry,
-} from '../../src/online/matchmaking';
-import type { OnlineGame } from '../../src/online/protocol';
-import { TIME_CONTROLS } from '../../src/online/turnClock';
+} from '../../src/shared/matchmaking';
+import type { OnlineGame } from '../../src/shared/protocol';
+import { TIME_CONTROLS } from '../../src/shared/turnClock';
 import { MemoryQueue } from './memoryQueue';
 import { MemoryRateLimiter } from './memoryRateLimiter';
 import { MemoryStore } from './memoryStore';

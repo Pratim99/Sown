@@ -14,7 +14,7 @@ import {
 } from '../core';
 import { readAuthRedirect } from '../online/authRedirect';
 import { ONLINE_CONFIG, savedAccountName } from '../online/config';
-import { sameMove } from '../online/protocol';
+import { sameMove } from '../shared/protocol';
 import { requestAiMove, type AiLevel } from '../ai/client';
 import type { OnlineBackend } from '../online/backend';
 import type { Rewards, RewardsState } from './cosmetics/Rewards';
@@ -26,7 +26,7 @@ import { formatPass, formatSow, formatTurn, resultText } from './notation';
 import { Panel } from './Panel';
 import { OnlineCoordinator, type OnlineBoard, type OnlineSeat } from './online/OnlineCoordinator';
 import { DEFAULT_SETTINGS, isComputer, type Settings } from './settings';
-import { readSaved, writeSaved } from './storage';
+import { readSaved, writeSaved } from '../platform/storage';
 
 /** One completed turn, as recorded for the log and the last-move marks. */
 interface TurnRecord {

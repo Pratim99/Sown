@@ -9,7 +9,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { OnlineError, createSupabaseBackend, type OnlineBackend } from '../../src/online/backend';
-import type { OnlineGame } from '../../src/online/protocol';
+import type { OnlineGame } from '../../src/shared/protocol';
 
 const url = import.meta.env.SUPABASE_TEST_URL as string | undefined;
 const anonKey = import.meta.env.SUPABASE_TEST_ANON_KEY as string | undefined;

@@ -2,7 +2,7 @@
 -- sow). turn_started_at records when the current player's turn began; the
 -- game server function refuses a late move and ends the game as a loss on
 -- time ("timeout"), and either player may ask it to end a game whose clock
--- has run out. The limit itself lives in src/online/turnClock.ts (TURN_SECONDS).
+-- has run out. The limit itself lives in src/shared/turnClock.ts (TURN_SECONDS).
 
 -- Games already under way get a fresh 5 minutes from the moment this runs.
 alter table public.games add column turn_started_at timestamptz not null default now();

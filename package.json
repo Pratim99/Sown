@@ -13,7 +13,7 @@
     "test:coverage": "vitest run --coverage",
     "lint": "oxlint --deny-warnings && node scripts/check-comments.mjs",
     "lint:comments": "node scripts/check-comments.mjs",
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p server",
     "build:functions": "node scripts/build-functions.mjs",
     "test:e2e": "node tests/e2e/online.e2e.mjs && node tests/e2e/passwordReset.e2e.mjs && node tests/e2e/googleSignIn.e2e.mjs && node tests/e2e/redirect.e2e.mjs",
     "training:build": "esbuild training/arena.ts training/export-weights.ts training/verify-native.ts --bundle --platform=node --format=esm --outdir=training/dist --out-extension:.js=.mjs --log-level=warning && gcc -O3 -march=native -pthread -Wall -o training/dist/sown_train training/native/sown_train.c -lm",

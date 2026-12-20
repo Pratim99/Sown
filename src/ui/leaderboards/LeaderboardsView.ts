@@ -15,8 +15,8 @@ import {
   BOARDS, isHotStreak, matchesUntilListed, recordText, winRate, type BoardKind, type Gain, type PlayerStats,
 } from '../../online/leaderboards';
 import { SEASON_MIN_MATCHES, daysLeft, ordinal, trophyText, type Season, type SeasonEntry, type Trophy } from '../../online/seasons';
-import type { Profile } from '../../online/protocol';
-import { formatRating, isProvisional, PROVISIONAL_MATCHES } from '../../online/rating';
+import type { Profile } from '../../shared/protocol';
+import { formatRating, isProvisional, PROVISIONAL_MATCHES } from '../../shared/rating';
 import { nextTier, playerTier, tierProgress, type Tier } from '../../online/tiers';
 import { clearChildren, htmlEl, svgEl } from '../dom';
 

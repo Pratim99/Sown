@@ -6,8 +6,8 @@
  * `now`, so tests can move the clock as the database's now() would.
  */
 import type { Move, Player } from '../../src/core';
-import type { OnlineMatch } from '../../src/online/match';
-import type { OnlineGame, OnlineResult } from '../../src/online/protocol';
+import type { OnlineMatch } from '../../src/shared/match';
+import type { OnlineGame, OnlineResult } from '../../src/shared/protocol';
 import type { MatchUpdate } from '../../server/game/match';
 import type { Clock, GameStore, NewGame, RematchOffer } from '../../server/game/service';
 

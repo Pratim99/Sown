@@ -6,10 +6,10 @@
  */
 import type { AiLevel } from '../ai/client';
 import type { GuestProgress } from '../online/backend';
-import { readSaved, writeSaved, type KeyValueStore } from '../ui/storage';
+import { readSaved, writeSaved, type KeyValueStore } from '../platform/storage';
 import { emptyStats, type RewardStats } from './catalog';
 
-/** Saved-preference name of the guest counters (see ui/storage). */
+/** Saved-preference name of the guest counters (see platform/storage). */
 const GUEST_KEY = 'guest-progress';
 
 /** No games yet. */

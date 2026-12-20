@@ -3,7 +3,7 @@
  * still unranked, the points to the next tier and the progress bar.
  */
 import { describe, expect, it } from 'vitest';
-import { LEADERBOARD_MIN_MATCHES, START_RATING } from '../../src/online/rating';
+import { LEADERBOARD_MIN_MATCHES, START_RATING } from '../../src/shared/rating';
 import { TIERS, nextTier, playerTier, tierOf, tierProgress } from '../../src/online/tiers';
 
 describe('rank tiers', () => {

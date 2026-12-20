@@ -12,9 +12,9 @@ import { planMatchUpdate } from '../../server/game/match';
 import { ServiceError, cancelGame, createGame, joinGame, playMove, resign, secureRandom } from '../../server/game/service';
 import { claimAbandon } from '../../server/game/abandon';
 import { claimTimeout } from '../../server/game/timeout';
-import { BETWEEN_GAMES_MS, type OnlineMatch } from '../../src/online/match';
-import { replay, sideOf, type OnlineGame } from '../../src/online/protocol';
-import { CLOCK_GRACE_SECONDS, TIME_CONTROLS, clockStartsInMs, timeLeft, turnTimedOut } from '../../src/online/turnClock';
+import { BETWEEN_GAMES_MS, type OnlineMatch } from '../../src/shared/match';
+import { replay, sideOf, type OnlineGame } from '../../src/shared/protocol';
+import { CLOCK_GRACE_SECONDS, TIME_CONTROLS, clockStartsInMs, timeLeft, turnTimedOut } from '../../src/shared/turnClock';
 import { MemoryStore } from './memoryStore';
 
 const RANKED_CLOCK = [TIME_CONTROLS.ranked.baseMs, TIME_CONTROLS.ranked.baseMs];

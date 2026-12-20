@@ -13,9 +13,9 @@ import { applyMove, isLegal, opponent, type Move, type Player } from '../../src/
 import {
   CODE_ALPHABET, CODE_LENGTH, normalizeCode, replay, sideOf, toOnlineResult,
   type GameErrorCode, type OnlineGame, type OnlineResult,
-} from '../../src/online/protocol';
-import { roleOnSide, type GameMode, type MatchRole, type OnlineMatch } from '../../src/online/match';
-import { TIME_CONTROLS, turnTimedOut } from '../../src/online/turnClock';
+} from '../../src/shared/protocol';
+import { roleOnSide, type GameMode, type MatchRole, type OnlineMatch } from '../../src/shared/match';
+import { TIME_CONTROLS, turnTimedOut } from '../../src/shared/turnClock';
 import { planMatchUpdate, type MatchUpdate } from './match';
 
 /** The fields needed to insert a new waiting game. */

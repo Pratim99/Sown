@@ -1,5 +1,5 @@
 /**
- * The rating rules exist twice: in TypeScript (src/online/rating.ts, which the
+ * The rating rules exist twice: in TypeScript (src/shared/rating.ts, which the
  * game shows to players) and in SQL (rate_match and rating_k, which actually
  * change ratings). This test rates a grid of cases through the real database
  * and checks every result against ratingChange, so a change to the K-factors,
@@ -10,7 +10,7 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
-import { PROVISIONAL_MATCHES, RATING_FLOOR, ratingChange } from '../../src/online/rating';
+import { PROVISIONAL_MATCHES, RATING_FLOOR, ratingChange } from '../../src/shared/rating';
 
 const url = import.meta.env.SUPABASE_TEST_URL as string | undefined;
 const serviceKey = import.meta.env.SUPABASE_TEST_SERVICE_KEY as string | undefined;

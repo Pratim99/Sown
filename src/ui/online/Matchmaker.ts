@@ -12,9 +12,9 @@
  * No DOM of its own: it reports to the OnlineCoordinator through callbacks.
  */
 import type { OnlineBackend, SeekReply } from '../../online/backend';
-import type { GameMode } from '../../online/match';
-import { HEARTBEAT_MS, ratingRange } from '../../online/matchmaking';
-import type { OnlineGame } from '../../online/protocol';
+import type { GameMode } from '../../shared/match';
+import { HEARTBEAT_MS, ratingRange } from '../../shared/matchmaking';
+import type { OnlineGame } from '../../shared/protocol';
 import type { SearchModel } from './OnlineView';
 
 /** What the matchmaker tells its owner. */

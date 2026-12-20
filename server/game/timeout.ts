@@ -1,12 +1,12 @@
 /**
  * Ending an online game on time: once the player to move has used up their
- * clock (see src/online/turnClock.ts), either seated player may ask the
+ * clock (see src/shared/turnClock.ts), either seated player may ask the
  * server to end the game as a loss on time for that player. playMove in
  * service.ts also refuses a late move the same way.
  */
 import { opponent } from '../../src/core';
-import { sideOf, type OnlineGame } from '../../src/online/protocol';
-import { turnTimedOut } from '../../src/online/turnClock';
+import { sideOf, type OnlineGame } from '../../src/shared/protocol';
+import { turnTimedOut } from '../../src/shared/turnClock';
 import { ServiceError, endGame, mustGet, type Clock, type GameStore } from './service';
 
 /**

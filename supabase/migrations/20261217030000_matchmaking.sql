@@ -5,7 +5,7 @@
 --   player holds at most one place and the table never grows past the
 --   number of accounts. Abandoned rows are cleared as others join.
 -- * The game server function decides who to pair (server/game/matchmaking.ts
---   and src/online/matchmaking.ts: first come, first served for casual;
+--   and src/shared/matchmaking.ts: first come, first served for casual;
 --   closest Elo rating within a widening range for ranked). This file only
 --   stores the queue and pairs two players atomically.
 -- * A waiting browser checks in every few seconds (enter_queue refreshes

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CLIMB_WINDOW_DAYS, HOT_STREAK, boardScore, climbWindowStart, isHotStreak, matchesUntilListed, recordText, sharedRanks, winRate,
 } from '../../src/online/leaderboards';
-import { LEADERBOARD_MIN_MATCHES } from '../../src/online/rating';
+import { LEADERBOARD_MIN_MATCHES } from '../../src/shared/rating';
 import { tabFromHash } from '../../src/ui/TabBar';
 
 describe('shared ranks', () => {

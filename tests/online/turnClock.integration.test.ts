@@ -10,8 +10,8 @@ import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import { legalMoves } from '../../src/core';
 import { OnlineError, createSupabaseBackend, type OnlineBackend } from '../../src/online/backend';
-import { replay } from '../../src/online/protocol';
-import { CLOCK_GRACE_SECONDS, TIME_CONTROLS } from '../../src/online/turnClock';
+import { replay } from '../../src/shared/protocol';
+import { CLOCK_GRACE_SECONDS, TIME_CONTROLS } from '../../src/shared/turnClock';
 
 const url = import.meta.env.SUPABASE_TEST_URL as string | undefined;
 const anonKey = import.meta.env.SUPABASE_TEST_ANON_KEY as string | undefined;

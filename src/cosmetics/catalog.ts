@@ -11,7 +11,7 @@
  * can grant items when a game ends. tests/cosmetics.test.ts fails if the two
  * lists drift apart: add an item here AND in a new migration.
  */
-import { START_RATING } from '../online/rating';
+import { START_RATING } from '../shared/rating';
 
 /** The kinds of cosmetic. Boards, bead sets and charms arrive in later releases. */
 export type CosmeticKind = 'flair' | 'title';

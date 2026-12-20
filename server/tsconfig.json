@@ -1,0 +1,13 @@
+{
+  // Type-checks the server (the `game` Edge Function, which runs on Deno) and
+  // everything it imports WITHOUT browser types. A server file, or a module in
+  // src/shared or src/core that the server reaches, that uses `document`,
+  // `window` or other DOM APIs fails here instead of failing at runtime.
+  // Run by `npm run typecheck`.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["."]
+}

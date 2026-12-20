@@ -1,27 +1,150 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc", "import"],
-  "categories": { "correctness": "error" },
-  "env": { "browser": true, "node": true, "es2022": true },
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2022": true
+  },
   "rules": {
-    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
     "no-var": "error",
     "prefer-const": "error",
-    "no-console": ["error", { "allow": ["warn", "error"] }],
+    "no-console": [
+      "error",
+      {
+        "allow": [
+          "warn",
+          "error"
+        ]
+      }
+    ],
     "typescript/no-explicit-any": "error",
-    "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": false, "fixStyle": "inline-type-imports" }],
+    "typescript/consistent-type-imports": [
+      "error",
+      {
+        "disallowTypeAnnotations": false,
+        "fixStyle": "inline-type-imports"
+      }
+    ],
     "import/no-cycle": "error",
     "import/no-self-import": "error"
   },
   "overrides": [
     {
-      "files": ["scripts/**", "training/**", "tests/**"],
-      "rules": { "no-console": "off" }
+      "files": [
+        "scripts/**",
+        "training/**",
+        "tests/**"
+      ],
+      "rules": {
+        "no-console": "off"
+      }
     },
     {
-      "files": ["tests/**"],
-      "rules": { "typescript/no-explicit-any": "off" }
+      "files": [
+        "tests/**"
+      ],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    },
+    {
+      "files": [
+        "src/core/**",
+        "src/shared/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/online/*",
+                  "**/ui/*",
+                  "**/ai/*",
+                  "**/platform/*",
+                  "**/cosmetics/*",
+                  "@supabase/*",
+                  "@capacitor/*",
+                  "three",
+                  "three/*"
+                ],
+                "message": "src/core and src/shared run on the server too: they may import only each other."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "server/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/src/online/*",
+                  "**/src/ui/*",
+                  "**/src/ai/*",
+                  "**/src/platform/*",
+                  "**/src/cosmetics/*"
+                ],
+                "message": "The server may import only src/core and src/shared from the browser code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/ai/**",
+        "src/online/**",
+        "src/cosmetics/**",
+        "src/platform/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/ui/*"
+                ],
+                "message": "Only src/ui and src/main.ts may import the UI; move shared helpers out of src/ui."
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
-  "ignorePatterns": ["dist/**", "android/**", "ios/**", "supabase/functions/**", "training/dist/**"]
+  "ignorePatterns": [
+    "dist/**",
+    "android/**",
+    "ios/**",
+    "supabase/functions/**",
+    "training/dist/**"
+  ]
 }

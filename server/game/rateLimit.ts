@@ -11,7 +11,7 @@
  * The limits are generous for a person playing at full speed (a turn is two
  * requests) and only stop scripts that hammer the server.
  */
-import type { GameRequest } from '../../src/online/protocol';
+import type { GameRequest } from '../../src/shared/protocol';
 
 /** A counter that limits how often one account may do one kind of thing. */
 export type RateBucket = 'request' | 'create' | 'join' | 'seek';

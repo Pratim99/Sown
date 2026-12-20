@@ -12,7 +12,7 @@ import {
 } from '../../server/game/service';
 import {
   CODE_ALPHABET, isNewer, normalizeCode, parseMove, replay, sameMove, sideOf, type OnlineGame,
-} from '../../src/online/protocol';
+} from '../../src/shared/protocol';
 import { MemoryQueue } from './memoryQueue';
 import { MemoryRateLimiter } from './memoryRateLimiter';
 import { MemoryStore } from './memoryStore';

@@ -14,8 +14,8 @@
 import { loadBackend, type OnlineBackend } from '../../online/backend';
 import type { OnlineConfig } from '../../online/config';
 import { boardScore, climbWindowStart, sharedRanks, type BoardKind, type PlayerStats } from '../../online/leaderboards';
-import type { Profile } from '../../online/protocol';
-import { LEADERBOARD_MIN_MATCHES } from '../../online/rating';
+import type { Profile } from '../../shared/protocol';
+import { LEADERBOARD_MIN_MATCHES } from '../../shared/rating';
 import { SEASON_MIN_MATCHES, bestTrophy, seasonOf, seasonStanding } from '../../online/seasons';
 import { LeaderboardsView, type BoardRow, type Standing } from './LeaderboardsView';
 

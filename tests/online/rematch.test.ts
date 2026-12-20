@@ -9,7 +9,7 @@ import { offerRematch, acceptRematch } from '../../server/game/rematch';
 import { ServiceError, cancelGame, createGame, joinGame, resign, secureRandom } from '../../server/game/service';
 import { bucketsFor } from '../../server/game/rateLimit';
 import { parseRequest } from '../../server/game/handler';
-import { isNewer, type OnlineGame } from '../../src/online/protocol';
+import { isNewer, type OnlineGame } from '../../src/shared/protocol';
 import { MemoryStore } from './memoryStore';
 
 /** Expects `promise` to reject with a ServiceError carrying `code`. */

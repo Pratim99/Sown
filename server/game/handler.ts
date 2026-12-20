@@ -4,7 +4,7 @@
  * service and its result into a JSON Response. Runtime-neutral (standard
  * Request/Response only), so it runs in Deno on Supabase and in Vitest.
  */
-import { parseMove, type GameErrorCode, type GameRequest, type GameResponse } from '../../src/online/protocol';
+import { parseMove, type GameErrorCode, type GameRequest, type GameResponse } from '../../src/shared/protocol';
 import { RATE_LIMITS, checkRateLimits, type RateBucket, type RateLimiter } from './rateLimit';
 import { ServiceError, cancelGame, createGame, joinGame, playMove, resign, secureRandom, type GameStore } from './service';
 import { claimTimeout } from './timeout';

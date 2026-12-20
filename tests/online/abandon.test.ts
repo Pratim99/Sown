@@ -1,5 +1,5 @@
 /**
- * Unit tests for players who leave a game (src/online/presence.ts and
+ * Unit tests for players who leave a game (src/shared/presence.ts and
  * server/game/abandon.ts) with an in-memory store whose clock the test moves:
  * idle time counts only in the player's own turn, activity reports keep a
  * player in the game, and leaving loses a casual game or forfeits a whole
@@ -11,8 +11,8 @@ import { legalMoves } from '../../src/core';
 import { claimAbandon, reportActivity } from '../../server/game/abandon';
 import { parseRequest } from '../../server/game/handler';
 import { ServiceError, createGame, joinGame, playMove } from '../../server/game/service';
-import { IDLE_LIMIT_MS, SERVER_IDLE_LIMIT_MS, hasLeft, idleSinceMs, mayHaveLeft } from '../../src/online/presence';
-import { replay, type OnlineGame } from '../../src/online/protocol';
+import { IDLE_LIMIT_MS, SERVER_IDLE_LIMIT_MS, hasLeft, idleSinceMs, mayHaveLeft } from '../../src/shared/presence';
+import { replay, type OnlineGame } from '../../src/shared/protocol';
 import { MemoryStore } from './memoryStore';
 
 /** A fixed start time. */
