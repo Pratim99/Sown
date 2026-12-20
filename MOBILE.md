@@ -83,10 +83,19 @@ for the website.
 - [ ] Android: in Android Studio, Build > Generate Signed App Bundle (create an upload key and **back it up**; Play needs the same key for every update), upload to the closed test track.
 
 **5. Store listings**
-- [ ] A privacy policy page (both stores require a URL). It must mention: email address, username, game history and rating, Google/Apple sign-in, Cloudflare (Turnstile, analytics), Supabase as the processor, and how to delete the account (in the app: Online > Delete account).
-- [ ] Apple App Privacy answers and Google Data safety form, matching that policy.
-- [ ] Age rating questionnaires (no gambling, no violence, user-chosen usernames are visible).
-- [ ] Screenshots: iPhone 6.9", iPad 13" (the app runs on iPad), Android phone.
+- [x] Privacy policy: https://wellssown.com/privacy.html (`public/privacy.html`, also linked at the bottom of the game's panel, and bundled in the apps).
+- [ ] Make `privacy@wellssown.com` reach you (Cloudflare dashboard > wellssown.com > Email > Email Routing, forward to your own address). The policy gives it as the contact.
+- [ ] Paste the text and form answers from [store/listing.md](store/listing.md): name, subtitle, descriptions, keywords, App Privacy, Data safety, age ratings.
+- [ ] Upload the screenshots and Play feature graphic from `npm run store:screenshots` (iPhone 6.9", iPad 13", Android phone, at the exact sizes required).
+
+### Privacy policy: what it must cover
+
+Update `public/privacy.html` and the App Privacy / Data safety answers in
+`store/listing.md` together whenever the game starts storing something new:
+today that is email, Google/Apple name, username, online games and matches,
+rating, streaks and rewards, matchmaking and activity times, rate-limit
+counters, and the providers Supabase, Cloudflare (hosting, Turnstile, Web
+Analytics), Google and Apple.
 
 **Before publishing, test on real phones:** email sign-in with the "are you
 human?" check on an iPhone. Turnstile is served to the app as

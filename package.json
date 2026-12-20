@@ -21,7 +21,8 @@
     "app:art": "node scripts/make-app-art.mjs && capacitor-assets generate --ios --android --iconBackgroundColor '#1d1b19' --splashBackgroundColor '#0b0a09' --splashBackgroundColorDark '#0b0a09'",
     "app:sync": "npm run build && cap sync && node scripts/app-config.mjs",
     "app:ios": "npm run app:sync && cap open ios",
-    "app:android": "npm run app:sync && cap open android"
+    "app:android": "npm run app:sync && cap open android",
+    "store:screenshots": "npm run build && node scripts/store-screenshots.mjs"
   },
   "devDependencies": {
     "@capacitor/assets": "^4.0.0",

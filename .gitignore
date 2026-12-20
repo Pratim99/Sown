@@ -9,3 +9,6 @@ supabase/functions/*/index.js
 supabase/.temp/
 supabase/.branches/
 coverage/
+
+# Made by npm run store:screenshots (about 14 MB); upload them, do not commit them
+store/screenshots/
