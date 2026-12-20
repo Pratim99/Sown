@@ -43,7 +43,8 @@ export interface OnlineGame {
   dark: string | null;
   /** Account id seated as Light, or null while the seat is open. */
   light: string | null;
-  created_by: string;
+  /** Account id that created the game, or null once that account has been deleted. */
+  created_by: string | null;
   /** Every half-move played so far, in order. */
   moves: Move[];
   move_count: number;

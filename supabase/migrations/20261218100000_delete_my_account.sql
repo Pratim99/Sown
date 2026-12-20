@@ -10,7 +10,8 @@
 --   player's seat in other people's games and matches becomes empty
 --   (on delete set null), so opponents keep their history.
 -- * Games the player CREATED are deleted with them (games.created_by is
---   on delete cascade). See "Technical debt" in MOBILE.md.
+--   on delete cascade). Changed in 20261220000000_keep_games_of_deleted_accounts.sql:
+--   those games are now kept too, and only unjoined waiting games go.
 create function public.delete_my_account() returns void
 language plpgsql security definer set search_path = '' as $$
 declare
