@@ -7,6 +7,7 @@
  * (about 50 KB gzipped) is downloaded only when a player opens online play.
  */
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import { fromRow, type AppDatabase } from '../shared/database';
 import { authReturnUrl, readAuthRedirect, type AuthRedirect } from './authRedirect';
 import type { OnlineConfig } from './config';
 import { currentPlatform, type Platform } from '../platform/app';
@@ -300,7 +301,7 @@ export async function createSupabaseBackend(config: OnlineConfig): Promise<Onlin
   // Read the email-link result before supabase-js consumes the address.
   const redirect = typeof location === 'undefined' ? null : readAuthRedirect(location.href);
   const { createClient } = await import('@supabase/supabase-js');
-  const client: SupabaseClient = createClient(config.url, config.anonKey, {
+  const client: SupabaseClient<AppDatabase> = createClient<AppDatabase>(config.url, config.anonKey, {
     auth: { persistSession: typeof localStorage !== 'undefined', autoRefreshToken: true, detectSessionInUrl: true },
   });
   const backend = new SupabaseBackend(client, config, redirect);
@@ -312,8 +313,12 @@ export async function createSupabaseBackend(config: OnlineConfig): Promise<Onlin
  * The columns of `games` a browser may read: every column except the private
  * invite code (the database refuses `select *` on games from browsers).
  */
-const GAME_COLUMNS = 'id, status, dark, light, created_by, moves, move_count, to_move, turn_started_at, mode, clock_ms, increment_ms, '
-  + 'match_id, match_game, next_game, rematch_of, rematch_game, invited, result, rating_delta, created_at, updated_at';
+// One string literal (not joined with +) so supabase-js can read the column
+// list at compile time and type the rows it returns.
+const GAME_COLUMNS = 'id, status, dark, light, created_by, moves, move_count, to_move, turn_started_at, mode, clock_ms, increment_ms, match_id, match_game, next_game, rematch_of, rematch_game, invited, result, rating_delta, created_at, updated_at';
+
+/** A game as a browser reads it: every column but the private invite code. */
+type GameRow = Omit<OnlineGame, 'code'>;
 
 /** The player_stats columns the browser reads. */
 const STATS_COLUMNS = 'player_id, current_streak, best_streak';
@@ -338,7 +343,7 @@ class SupabaseBackend implements OnlineBackend {
    * reset link, `ready` waits for supabase-js to confirm the recovery sign-in
    * (or to fail it), so the first screen shown is already the right one.
    */
-  constructor(private readonly client: SupabaseClient, private readonly config: OnlineConfig, redirect: AuthRedirect | null) {
+  constructor(private readonly client: SupabaseClient<AppDatabase>, private readonly config: OnlineConfig, redirect: AuthRedirect | null) {
     this.linkError = redirect?.kind === 'error' ? redirect.message : null;
     const awaitRecovery = redirect?.kind === 'recovery';
     let resolveReady: () => void = () => {};
@@ -507,7 +512,7 @@ class SupabaseBackend implements OnlineBackend {
     if (ids.length === 0) return [];
     const { data, error } = await this.client.from('profiles').select('*').in('id', ids);
     readError(error);
-    return (data ?? []) as Profile[];
+    return data ?? [];
   }
 
   /** Updates the caller's username (row-level security limits this to their own row). */
@@ -530,7 +535,7 @@ class SupabaseBackend implements OnlineBackend {
       .order(order, { ascending: false }).order(other, { ascending: false }).order('username')
       .limit(limit);
     readError(error);
-    return (data ?? []) as Profile[];
+    return data ?? [];
   }
 
   /** Counts listed players rated above `rating` (a count-only request; no rows are sent). */
@@ -547,7 +552,7 @@ class SupabaseBackend implements OnlineBackend {
       p_from: from.toISOString(), p_to: to.toISOString(), p_min_matches: minMatches, p_limit: limit,
     });
     readError(error);
-    return (data ?? []) as Gain[];
+    return data ?? [];
   }
 
   /** Calls the season_trophies database function (see the seasons migration). */
@@ -555,7 +560,7 @@ class SupabaseBackend implements OnlineBackend {
     if (ids.length === 0) return [];
     const { data, error } = await this.client.rpc('season_trophies', { p_players: ids });
     readError(error);
-    return (data ?? []) as Trophy[];
+    return data ?? [];
   }
 
   /** Reads player_stats rows by player id (public; see the player stats migration). */
@@ -563,7 +568,7 @@ class SupabaseBackend implements OnlineBackend {
     if (ids.length === 0) return [];
     const { data, error } = await this.client.from('player_stats').select(STATS_COLUMNS).in('player_id', ids);
     readError(error);
-    return (data ?? []) as PlayerStats[];
+    return data ?? [];
   }
 
   /** Reads the longest current streaks; ties go to the longer best streak. */
@@ -571,7 +576,7 @@ class SupabaseBackend implements OnlineBackend {
     const { data, error } = await this.client.from('player_stats').select(STATS_COLUMNS).gt('current_streak', 0)
       .order('current_streak', { ascending: false }).order('best_streak', { ascending: false }).limit(limit);
     readError(error);
-    return (data ?? []) as PlayerStats[];
+    return data ?? [];
   }
 
   /** Reads the caller's stats row (absent until their first counted game) and unlocks. */
@@ -583,10 +588,11 @@ class SupabaseBackend implements OnlineBackend {
     ]);
     readError(stats.error);
     readError(unlocks.error);
+    // The column list is built from the catalogue at runtime, so supabase-js cannot type this row.
     const row = (stats.data ?? {}) as unknown as Partial<RewardStats>;
     return {
       stats: { ...emptyStats(), ...row },
-      unlocks: new Map(((unlocks.data ?? []) as { item: string; seen: boolean }[]).map((u) => [u.item, { seen: u.seen }])),
+      unlocks: new Map((unlocks.data ?? []).map((u) => [u.item, { seen: u.seen }])),
     };
   }
 
@@ -595,7 +601,7 @@ class SupabaseBackend implements OnlineBackend {
     this.requireUser();
     const { data, error } = await this.client.rpc('record_bot_game', { p_level: level, p_won: won });
     readError(error);
-    return (data ?? []) as string[];
+    return data ?? [];
   }
 
   /** Calls merge_guest_progress (the database allows it once per account). */
@@ -605,7 +611,7 @@ class SupabaseBackend implements OnlineBackend {
       p_games: progress.games, p_easy: progress.easy, p_medium: progress.medium, p_hard: progress.hard,
     });
     readError(error);
-    return (data ?? []) as string[];
+    return data ?? [];
   }
 
   /** Calls equip_cosmetic, which refuses items the player does not own. */
@@ -637,14 +643,14 @@ class SupabaseBackend implements OnlineBackend {
       .or(`dark.eq.${me},light.eq.${me},invited.eq.${me}`).in('status', ['waiting', 'active'])
       .order('updated_at', { ascending: false }).limit(limit);
     readError(error);
-    return Promise.all(((data ?? []) as unknown as OnlineGame[]).map((g) => this.withCode(g)));
+    return Promise.all((data ?? []).map((g) => this.withCode(fromRow<GameRow>(g))));
   }
 
   /** Reads one game. */
   async getGame(id: string): Promise<OnlineGame | null> {
     const { data, error } = await this.client.from('games').select(GAME_COLUMNS).eq('id', id).maybeSingle();
     readError(error);
-    return data ? this.withCode(data as unknown as OnlineGame) : null;
+    return data ? this.withCode(fromRow<GameRow>(data)) : null;
   }
 
   /** Reads the caller's finished games. */
@@ -655,7 +661,7 @@ class SupabaseBackend implements OnlineBackend {
       .or(`dark.eq.${me},light.eq.${me}`).eq('status', 'finished')
       .order('updated_at', { ascending: false }).limit(limit);
     readError(error);
-    return ((data ?? []) as unknown as OnlineGame[]).map((g) => ({ ...g, code: '' }));
+    return (data ?? []).map((g) => ({ ...fromRow<GameRow>(g), code: '' }));
   }
 
   /** Reads the games of a ranked match in order. */
@@ -663,7 +669,7 @@ class SupabaseBackend implements OnlineBackend {
     const { data, error } = await this.client.from('games').select(GAME_COLUMNS)
       .eq('match_id', matchId).order('match_game', { ascending: true });
     readError(error);
-    return ((data ?? []) as unknown as OnlineGame[]).map((g) => ({ ...g, code: '' }));
+    return (data ?? []).map((g) => ({ ...fromRow<GameRow>(g), code: '' }));
   }
 
   /** Reads ranked matches by id. */
@@ -671,14 +677,14 @@ class SupabaseBackend implements OnlineBackend {
     if (ids.length === 0) return [];
     const { data, error } = await this.client.from('matches').select('*').in('id', ids);
     readError(error);
-    return (data ?? []) as OnlineMatch[];
+    return (data ?? []).map(fromRow<OnlineMatch>);
   }
 
   /** Reads one match. */
   async getMatch(id: string): Promise<OnlineMatch | null> {
     const { data, error } = await this.client.from('matches').select('*').eq('id', id).maybeSingle();
     readError(error);
-    return (data as OnlineMatch | null) ?? null;
+    return data ? fromRow<OnlineMatch>(data) : null;
   }
 
   /**
@@ -686,7 +692,7 @@ class SupabaseBackend implements OnlineBackend {
    * it. Only a waiting game needs one (its link is shown until someone joins),
    * and the database only reveals it to a player seated in that game.
    */
-  private async withCode(game: OnlineGame): Promise<OnlineGame> {
+  private async withCode(game: GameRow): Promise<OnlineGame> {
     if (game.status !== 'waiting' || !this.current) return { ...game, code: '' };
     const { data, error } = await this.client.rpc('invite_code', { p_game: game.id });
     readError(error);

@@ -145,6 +145,7 @@
     "android/**",
     "ios/**",
     "supabase/functions/**",
-    "training/dist/**"
+    "training/dist/**",
+    "src/shared/database.types.ts"
   ]
 }

@@ -13,7 +13,7 @@ Among the browser-only folders, `src/ui` sits on top: only the entry point (`src
 | Folder | What lives there | May import |
 |---|---|---|
 | `src/core/` | The rules engine: board, moves, scoring. Pure functions, no DOM. | nothing else |
-| `src/shared/` | Online rules that the browser and the server both run: game rows and requests, matches, ratings, clocks, matchmaking, presence. | `src/core` |
+| `src/shared/` | Online rules that the browser and the server both run: game rows and requests, matches, ratings, clocks, matchmaking, presence, and the database types. | `src/core` |
 | `src/ai/` | The computer opponent (search, evaluation, the Web Worker). | `src/core` |
 | `src/online/` | Browser-side online code: the Supabase client (`backend.ts`), sign-in, Turnstile, leaderboard and season maths. | `src/shared`, `src/core`, `src/platform`, `src/cosmetics/catalog`, types from `src/ai` |
 | `src/cosmetics/` | The rewards catalogue and progress. | `src/shared`, `src/online`, `src/platform`, types from `src/ai` |
@@ -48,4 +48,10 @@ Among the browser-only folders, `src/ui` sits on top: only the entry point (`src
   keep the parity test (`ratingParity.integration.test.ts`, `cosmetics.test.ts`) passing.
 - A new database change: a new file in `supabase/migrations/` with a timestamp no other
   branch uses (`tests/deploy/migrations.test.ts` checks this), and its grants in a
-  matching `*_grants.sql` file.
+  matching `*_grants.sql` file. Then run `npm run db:types` and commit the updated
+  `src/shared/database.types.ts`; CI fails if you forget.
+- Reading rows: every Supabase client is typed `SupabaseClient<AppDatabase>`
+  (`src/shared/database.ts`). Turn a row into the app's type with `fromRow<T>(row)`,
+  which fails the type check if a column is renamed or missing from the select list.
+  Write select lists as one string literal so supabase-js can read them. An SQL
+  argument that accepts NULL on purpose goes in `NullableFunctionArgs` there.

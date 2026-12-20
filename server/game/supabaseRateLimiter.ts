@@ -5,10 +5,11 @@
  * counts. Uses a service-role client, so it must only run on the server.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AppDatabase } from '../../src/shared/database';
 import type { RateLimiter } from './rateLimit';
 
 /** Creates a RateLimiter that counts through `db` (a service-role client). */
-export function supabaseRateLimiter(db: SupabaseClient): RateLimiter {
+export function supabaseRateLimiter(db: SupabaseClient<AppDatabase>): RateLimiter {
   return {
     /** Records one hit and reports whether it is within the limit. */
     async hit(userId, bucket, rule) {
