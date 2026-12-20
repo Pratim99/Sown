@@ -5,7 +5,7 @@
 --   rates the match; readable by everyone, like profiles and rating_history.
 -- * current_streak counts ranked matches won in a row; a drawn or lost match
 --   resets it to 0. best_streak is the longest streak ever reached.
--- * The Leaderboards tab reads the streaks (src/online/streaks.ts). The
+-- * The Leaderboards tab reads the streaks (playerStats and topStreaks in src/online/backend.ts). The
 --   cosmetic rewards work adds its own columns (peak rating, bot wins, feats)
 --   to this same table in a later migration.
 --

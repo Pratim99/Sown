@@ -32,6 +32,7 @@ export function newGame(rules: RuleConfig = DEFAULT_RULES): GameState {
     phase: 'place',
     turnsPlayed: 0,
     turnLimit: 2 * rules.beadsPerPlayer + 2 * rules.extraRounds,
+    extraRounds: rules.extraRounds,
     wellsToWin: rules.wellsToWin,
     result: null,
   };

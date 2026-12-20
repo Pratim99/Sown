@@ -1,6 +1,8 @@
 /**
  * Service worker for the installable website (not used inside the mobile
- * app, which carries its own files). It lets an installed Sown open and play
+ * app, which carries its own files). The build writes it to dist/sw.js with
+ * its cache name filled in (vite.config.ts); it is plain JavaScript, outside
+ * the TypeScript build. It lets an installed Sown open and play
  * against the computer with no connection, without ever serving a stale game:
  *
  * - Built files under /assets/ have a content hash in their name and never
@@ -9,9 +11,11 @@
  *   from the network first, and the cache is only the fallback when offline.
  * - Requests to other sites (Supabase, Turnstile, analytics) are left alone.
  *
- * Bump CACHE to throw every cached file away on the next visit.
+ * CACHE is replaced at build time with a name tied to the build's files
+ * (deploy/serviceWorker.ts), so each deploy throws the previous build's
+ * cached files away. The placeholder name below never reaches a deployed site.
  */
-const CACHE = 'sown-v1';
+const CACHE = 'sown-dev';
 
 /** Takes over open pages as soon as this worker activates, after deleting old caches. */
 self.addEventListener('activate', (event) => {

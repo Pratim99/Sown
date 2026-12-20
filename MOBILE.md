@@ -27,7 +27,8 @@ with its own icon, and works offline against the computer.
 | `assets/` | source art for the icon and splash; `npm run app:art` redraws it and cuts every size |
 | `src/platform/` | where the game is running (`app.ts`), the phone shell (`nativeShell.ts`), the website's service worker (`serviceWorker.ts`) |
 | `src/online/nativeSignIn.ts` | native Google / Apple sign-in, handed to Supabase as an ID token |
-| `public/` | web app manifest, service worker, website icons |
+| `public/` | web app manifest, website icons |
+| `src/platform/sw.js` | the website's service worker (cache name set at build time, see `deploy/serviceWorker.ts`) |
 | `supabase/migrations/20261218100000_delete_my_account.sql` | in-app account deletion (both stores require it) |
 | `.github/workflows/mobile.yml` | builds an installable Android APK and an iOS simulator build on every pull request |
 
@@ -99,18 +100,12 @@ Google/Apple sign-in never needs it).
   (iOS) and App Links (Android) would open the app instead; they need
   `/.well-known/` files on wellssown.com and the app's signing details, so they
   wait until the store accounts exist.
-- **Deleting an account deletes the games it created**, including ones an
-  opponent played (`games.created_by` is `on delete cascade`, from the first
-  online migration). Games the player only joined are kept with an empty seat.
-  A later migration should switch `created_by` to `on delete set null`.
 - **The Info.plist Google URL scheme is written by `npm run app:sync`**
   (`scripts/app-config.mjs`), so the file changes once the iOS client ID is
   set. Commit that change; the client ID is public.
-- **The app ID `com.wellssown.sown` is in two places** (`capacitor.config.ts`
-  and `APP_ID` in `src/platform/app.ts`) and cannot change after the first
-  store upload.
-- **The service worker's cache name is set by hand** (`CACHE` in
-  `public/sw.js`). Built files are content-hashed, so it never serves an old
-  game, but old copies pile up until the name is bumped.
+- **The app ID `com.wellssown.sown` cannot change after the first store
+  upload.** It is written in `capacitor.config.ts`, `APP_ID` in
+  `src/platform/app.ts` and both native projects; `tests/platform/app.test.ts`
+  fails if they disagree.
 - **No push notifications yet** ("your turn" in a long game). Possible later
   with Firebase Cloud Messaging and APNs.

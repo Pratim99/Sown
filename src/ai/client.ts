@@ -53,7 +53,7 @@ export function resetAiCache(): void {
 
 /** A compact string identifying everything about a state that affects the AI's choice. */
 function stateKey(s: GameState): string {
-  return JSON.stringify([s.beads, s.lastSower, s.supply, s.toMove, s.phase, s.turnsPlayed, s.turnLimit, s.wellsToWin]);
+  return JSON.stringify([s.beads, s.lastSower, s.supply, s.toMove, s.phase, s.turnsPlayed, s.turnLimit, s.extraRounds, s.wellsToWin]);
 }
 
 /** Returns the shared worker, creating it on first use; null if workers are unavailable. */

@@ -17,7 +17,8 @@ export const PUBLIC_SITE_URL = 'https://wellssown.com/';
 
 /**
  * The app's store identity (iOS bundle ID, Android application ID). Must
- * match `appId` in capacitor.config.ts. Sign in with Apple names the app by it.
+ * match `appId` in capacitor.config.ts and the native projects (checked by
+ * tests/platform/app.test.ts). Sign in with Apple names the app by it.
  */
 export const APP_ID = 'com.wellssown.sown';
 

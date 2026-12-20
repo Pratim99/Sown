@@ -3,7 +3,8 @@
  * - a signed-in player deletes their account, which signs them out, removes
  *   the profile, and makes the old password stop working;
  * - a game they played against someone else stays in the opponent's history
- *   with an empty seat;
+ *   with an empty seat, also when they created it;
+ * - a waiting game they created that nobody joined is removed;
  * - a visitor who is not signed in cannot call the function at all.
  *
  * Needs SUPABASE_TEST_URL, SUPABASE_TEST_ANON_KEY and SUPABASE_TEST_SERVICE_KEY.
@@ -63,6 +64,31 @@ describe.skipIf(!url || !anonKey || !serviceKey)('Account deletion on a real Sup
 
     const { data: after } = await admin.from('games').select('dark, light').eq('id', game!.id).single();
     expect(after).toEqual({ dark: host.id, light: null });
+  });
+
+  it('keeps a game the leaver created and an opponent played, and removes their unjoined games', async () => {
+    const leaver = await account('creator');
+    const opponent = await account('opponent');
+    const admin = createClient(url!, serviceKey!, { auth: { persistSession: false } });
+    const { data: played, error: playedError } = await admin.from('games')
+      .insert({ status: 'finished', dark: leaver.id, light: opponent.id, created_by: leaver.id })
+      .select('id').single();
+    expect(playedError).toBeNull();
+    const { data: open, error: openError } = await admin.from('games')
+      .insert({ status: 'waiting', dark: leaver.id, created_by: leaver.id })
+      .select('id').single();
+    expect(openError).toBeNull();
+
+    const backend = await createSupabaseBackend({ url: url!, anonKey: anonKey! });
+    await backend.signIn(leaver.email, PASSWORD);
+    await backend.deleteAccount();
+
+    // The finished game stays in the opponent's history with no creator and an empty seat.
+    const { data: kept } = await admin.from('games').select('dark, light, created_by').eq('id', played!.id).single();
+    expect(kept).toEqual({ dark: null, light: opponent.id, created_by: null });
+    // Nobody joined the waiting game, so it goes with the account.
+    const { data: gone } = await admin.from('games').select('id').eq('id', open!.id);
+    expect(gone).toEqual([]);
   });
 
   it('refuses a visitor who is not signed in', async () => {
