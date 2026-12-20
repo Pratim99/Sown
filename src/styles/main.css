@@ -232,3 +232,42 @@
     scrollbar-color: rgb(255 255 255 / 0.15) transparent;
   }
 }
+
+/*
+ * Touch screens (phones, tablets and the mobile app). Outside the layers so these win over
+ * the components above.
+ * - No pull-to-refresh or rubber-band bounce: a stray downward swipe mid-game must not reload
+ *   the page. Lists inside cards still scroll.
+ * - No double-tap zoom delay or grey tap flash on controls.
+ * - No long-press "copy / look up" menu or text selection on the board.
+ * - Buttons, toggles and selects at least 44 px tall, the size Apple and Google recommend
+ *   for a fingertip (only where the pointer is a finger; mouse layouts keep their size).
+ */
+html {
+  overscroll-behavior-y: none;
+}
+button,
+a,
+select,
+summary,
+input {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#board {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (pointer: coarse) {
+  .btn,
+  .seg > button,
+  .input,
+  .select {
+    min-height: 44px;
+  }
+  summary {
+    min-height: 44px;
+    align-items: center;
+  }
+}

@@ -33,6 +33,7 @@ import { RING_THICKNESS, arcPoint, cellToWorld, worldToCell, type Vec3 } from '.
 import { createMaterials, disposeMaterials, type BoardMaterials } from './materials';
 import { OverlayLayer } from './overlay';
 import { PieceLayer } from './pieces';
+import { beadTap } from '../../../platform/haptics';
 
 /** Pointer travel (CSS px) above which a press counts as a camera drag, not a click. */
 const CLICK_SLOP = 6;
@@ -193,6 +194,7 @@ export class Board3D implements BoardRenderer {
       this.pieces.liftBead(dropped.index, (1 - t) * 1.6);
       this.requestRender();
     });
+    beadTap();
     if (isStale()) return;
   }
 
@@ -238,7 +240,7 @@ export class Board3D implements BoardRenderer {
     await tween(TIMING.settle, EASE.inOut, () => {});
   }
 
-  /** Redraws `frame` and lets the newest bead of `player` in `cell` fall from the hand into place. */
+  /** Redraws `frame` and lets the newest bead of `player` in `cell` fall from the hand into place (a haptic tap as it lands). */
   private dropInto(frame: GameState, cell: Cell, player: Player): Promise<void> {
     const dropped = this.pieces.render(frame, { cell, player });
     if (!dropped) return Promise.resolve();
@@ -246,7 +248,7 @@ export class Board3D implements BoardRenderer {
     return tween(TIMING.drop, EASE.land, (t) => {
       this.pieces.liftBead(dropped.index, (1 - t) * height);
       this.requestRender();
-    });
+    }).then(beadTap);
   }
 
   /** Where the sowing hand hovers above a cell. */

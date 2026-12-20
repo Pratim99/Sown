@@ -12,6 +12,7 @@ import {
 } from '../../../core';
 import { GAME_NAME } from '../../../brand';
 import { clearChildren, sleep, svgEl } from '../../dom';
+import { beadTap } from '../../../platform/haptics';
 import {
   BEAD_R, BRASS_CUP_R, CELL, CUP_R, MAX_DRAWN_BEADS, ORIGIN, RING_SPOT_R, VIEW,
   beadOffsets, cellCenter, cellCorner, type Point,
@@ -454,6 +455,7 @@ export class BoardView implements BoardRenderer {
       frame.beads[cell][me] += 1;
       frame.lastSower[cell] = me;
       this.renderPosition(frame, { cell, player: me });
+      beadTap();
     }
     await sleep(DROP_MS * 1.5);
   }
@@ -462,6 +464,7 @@ export class BoardView implements BoardRenderer {
   async animatePlace(next: GameState, cell: Cell, player: Player, isStale: StaleCheck): Promise<void> {
     this.renderOverlay(EMPTY_OVERLAY);
     this.renderPosition(next, { cell, player });
+    beadTap();
     await sleep(DROP_MS * 2);
     if (isStale()) return;
   }
