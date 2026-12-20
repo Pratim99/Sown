@@ -1,12 +1,13 @@
 /**
  * Platform detection and the addresses the game gives out: on the website
  * they follow the page, in the mobile app they always point at the public
- * website (the app's own address only exists on the phone).
+ * website (the app's own address only exists on the phone). Also checks that
+ * the app's store identity is the same everywhere it is written.
  */
 import { describe, expect, it } from 'vitest';
 import { authReturnUrl } from '../../src/online/authRedirect';
 import { offeredProviders } from '../../src/online/backend';
-import { PUBLIC_SITE_URL, platformOf, shareableBase } from '../../src/platform/app';
+import { APP_ID, PUBLIC_SITE_URL, platformOf, shareableBase } from '../../src/platform/app';
 
 describe('platformOf', () => {
   it('is web without Capacitor, or when Capacitor says the page is not native', () => {
@@ -53,5 +54,21 @@ describe('offeredProviders', () => {
 
   it('offers nothing the project has not turned on', () => {
     expect(offeredProviders({}, 'ios', ids)).toEqual({ google: false, apple: false });
+  });
+});
+
+describe('APP_ID', () => {
+  // The store identity is written in several files that tools generate or
+  // read separately; it can never change after the first store upload, so
+  // they must all agree before then.
+  it('matches capacitor.config.ts and both native projects', async () => {
+    const { default: capacitor } = await import('../../capacitor.config');
+    const gradle = (await import('../../android/app/build.gradle?raw')).default;
+    const xcode = (await import('../../ios/App/App.xcodeproj/project.pbxproj?raw')).default;
+    expect(capacitor.appId).toBe(APP_ID);
+    expect(gradle).toContain(`applicationId "${APP_ID}"`);
+    const bundleIds = [...xcode.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);/g)].map((m) => m[1]);
+    expect(bundleIds.length).toBeGreaterThan(0);
+    expect(new Set(bundleIds)).toEqual(new Set([APP_ID]));
   });
 });

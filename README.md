@@ -204,6 +204,7 @@ sown/
 ├── .env.example            Online settings for local development (copy to .env.local)
 ├── deploy/
 │   ├── headers.ts          Security headers (CSP and others) written to dist/_headers at build
+│   ├── serviceWorker.ts    The service worker's cache name, set from each build's files
 │   └── redirectPage.ts     The "Sown has moved" page that replaces the old GitHub Pages copy
 ├── scripts/
 │   ├── build-functions.mjs Bundles server/functions/*.ts into supabase/functions/*/index.js
@@ -324,12 +325,15 @@ sown/
     │   ├── abandon.integration.test.ts  Leaving a game on the real stack: claims, rating, private activity
     │   ├── supabase.integration.test.ts  Full online game against a real Supabase stack
     │   ├── security.integration.test.ts  Private invite codes, deleted accounts, bad ids
+    │   ├── ratingParity.integration.test.ts  The database's rating changes match rating.ts, case by case
     │   ├── turnClock.integration.test.ts  Clocks charged and enforced by the real database
     │   ├── rankedMatch.integration.test.ts  A whole ranked match, rated once, on the real stack
     │   ├── passwordReset.integration.test.ts  Real reset email, single-use link, new password works
     │   └── googleSignIn.integration.test.ts   Google is offered, the redirect to Google, choosing a username
     ├── deploy/
     │   ├── headers.test.ts     The generated security headers allow exactly what the build uses
+    │   ├── migrations.test.ts  Migration files are well named and never share a version
+    │   ├── serviceWorker.test.ts  The service worker's cache name follows the build
     │   └── redirectPage.test.ts  The redirect page: https only, escaping, fallbacks
     ├── e2e/
     │   ├── online.e2e.mjs      Two browsers play a ranked match through the real UI

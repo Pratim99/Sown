@@ -4,7 +4,7 @@
  * counters and end-of-game explanations. Pure functions of game state.
  */
 import {
-  DEFAULT_RULES, DIRECTION_NAMES, DIRECTIONS, PLAYER_NAMES, beadsOnOwnedSquares, cellName, squaresOwned,
+  DIRECTION_NAMES, DIRECTIONS, PLAYER_NAMES, beadsOnOwnedSquares, cellName, squaresOwned,
   type Cell, type Direction, type GameState, type Player, type SowMove,
 } from '../core';
 
@@ -32,19 +32,19 @@ export function formatPass(turnNumber: number, player: Player): string {
   return `${turnNumber}. ${PLAYER_NAMES[player]}: no legal sow — passes`;
 }
 
-/** Number of turns spent placing beads before the sow-only rounds start. */
-const PLACING_TURNS = 2 * DEFAULT_RULES.beadsPerPlayer;
-
 /**
  * Describes where the game is in its schedule: "Turn 12 of 76" while beads
  * are being placed, "Sow-only round N of 10" once both supplies are empty.
+ * Reads the schedule from the state, so rule variants count correctly.
  */
 export function turnCounter(s: GameState): { main: string; sub: string } {
   const turn = Math.min(s.turnsPlayed + 1, s.turnLimit);
   const main = `Turn ${turn} of ${s.turnLimit}`;
   if (s.supply[0] === 0 && s.supply[1] === 0) {
-    const extra = DEFAULT_RULES.extraRounds;
-    const round = Math.min(extra, Math.max(1, Math.floor((s.turnsPlayed - PLACING_TURNS) / 2) + 1));
+    const extra = s.extraRounds;
+    // Every turn before the sow-only rounds placed one bead.
+    const placingTurns = s.turnLimit - 2 * extra;
+    const round = Math.min(extra, Math.max(1, Math.floor((s.turnsPlayed - placingTurns) / 2) + 1));
     return { main, sub: `Sow-only round ${round} of ${extra}` };
   }
   return { main, sub: 'Placing beads on the entry ring' };

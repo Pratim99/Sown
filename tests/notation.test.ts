@@ -6,7 +6,7 @@
  * rules engine's numbers.
  */
 import { describe, expect, it } from 'vitest';
-import { cellAt, parseCell, type GameState } from '../src/core';
+import { cellAt, newGame, parseCell, type GameState } from '../src/core';
 import { formatPass, formatSow, formatTurn, resultText, stepText, turnCounter } from '../src/ui/notation';
 import { makeState } from './helpers';
 
@@ -36,6 +36,14 @@ describe('turn counter', () => {
     expect(turnCounter(sowOnly(75))).toEqual({ main: 'Turn 76 of 76', sub: 'Sow-only round 10 of 10' });
     // After the last turn the counter stays on the last turn rather than reading "77 of 76".
     expect(turnCounter(sowOnly(76))).toEqual({ main: 'Turn 76 of 76', sub: 'Sow-only round 10 of 10' });
+  });
+
+  it('follows a rule variant instead of the rulebook numbers', () => {
+    // 6 beads each and 3 sow-only rounds: 12 placing turns, 18 in all.
+    const variant = (turnsPlayed: number): GameState =>
+      ({ ...newGame({ beadsPerPlayer: 6, wellsToWin: 5, extraRounds: 3 }), supply: [0, 0], turnsPlayed, phase: 'sow' });
+    expect(turnCounter(variant(12))).toEqual({ main: 'Turn 13 of 18', sub: 'Sow-only round 1 of 3' });
+    expect(turnCounter(variant(17))).toEqual({ main: 'Turn 18 of 18', sub: 'Sow-only round 3 of 3' });
   });
 });
 

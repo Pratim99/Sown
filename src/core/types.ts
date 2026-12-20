@@ -63,6 +63,8 @@ export interface GameState {
   turnsPlayed: number;
   /** Total turns before the fallback count is scored. */
   turnLimit: number;
+  /** Sow-only rounds at the end of the game (the last 2 x extraRounds of turnLimit). */
+  extraRounds: number;
   /** Wells a player must own at the end of their turn to win. */
   wellsToWin: number;
   /** Set once the game is over. */

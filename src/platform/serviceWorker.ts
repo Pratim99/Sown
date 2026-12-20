@@ -1,5 +1,5 @@
 /**
- * Registers the website's service worker (public/sw.js), which makes the
+ * Registers the website's service worker (src/platform/sw.js), which makes the
  * installed web app open offline. Skipped inside the mobile app (its files
  * are already on the phone) and in development (Vite serves changing files).
  */
