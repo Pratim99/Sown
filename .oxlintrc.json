@@ -121,7 +121,8 @@
         "src/ai/**",
         "src/online/**",
         "src/cosmetics/**",
-        "src/platform/**"
+        "src/platform/**",
+        "src/game/**"
       ],
       "rules": {
         "no-restricted-imports": [

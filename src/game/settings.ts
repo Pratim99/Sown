@@ -24,3 +24,22 @@ export const DEFAULT_SETTINGS: Settings = { mode: 'ai', humanSide: 0, level: 'me
 export function isComputer(settings: Settings, player: Player): boolean {
   return settings.mode === 'ai' && player !== settings.humanSide;
 }
+
+/**
+ * Reads settings saved as JSON (`raw`), falling back to the defaults for a
+ * missing, unreadable or out-of-range value. Online mode is kept only when
+ * this build has online play (`onlineAvailable`).
+ */
+export function parseSettings(raw: string | null, onlineAvailable: boolean): Settings {
+  if (!raw) return DEFAULT_SETTINGS;
+  try {
+    const s = JSON.parse(raw) as Partial<Settings>;
+    return {
+      mode: s.mode === 'hotseat' || (s.mode === 'online' && onlineAvailable) ? s.mode : 'ai',
+      humanSide: s.humanSide === 1 ? 1 : 0,
+      level: s.level === 'easy' || s.level === 'hard' ? s.level : 'medium',
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}

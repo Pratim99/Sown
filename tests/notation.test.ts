@@ -1,5 +1,5 @@
 /**
- * The move log and status text in src/ui/notation.ts: sow and turn
+ * The move log and status text in src/game/notation.ts: sow and turn
  * notation, the turn counter through the placing turns and the sow-only
  * rounds, the step prompt, and the end-of-game explanation for every way a
  * game can end. These strings are what players read, so they must match the
@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { cellAt, newGame, parseCell, type GameState } from '../src/core';
-import { formatPass, formatSow, formatTurn, resultText, stepText, turnCounter } from '../src/ui/notation';
+import { formatPass, formatSow, formatTurn, resultText, stepText, turnCounter } from '../src/game/notation';
 import { makeState } from './helpers';
 
 describe('move notation', () => {
