@@ -47,13 +47,13 @@ async function googleAccount(): Promise<{ email: string; id: string }> {
 describe.skipIf(!url || !anonKey || !serviceKey)('Google sign-in on a real Supabase stack', () => {
   it('reports Google as an available sign-in method', async () => {
     const backend = await createSupabaseBackend({ url: url!, anonKey: anonKey! });
-    expect(await backend.providers()).toEqual({ google: true });
+    expect(await backend.providers()).toEqual({ google: true, apple: false });
   });
 
   it('reports no providers, instead of failing, when the project cannot be reached', async () => {
     // Port 9 (discard) has nothing listening: the settings request fails to connect.
     const offline = await createSupabaseBackend({ url: 'http://127.0.0.1:9', anonKey: anonKey! });
-    expect(await offline.providers()).toEqual({ google: false });
+    expect(await offline.providers()).toEqual({ google: false, apple: false });
   });
 
   it('sends the browser to Google with the project client, the Supabase callback and our return address', async () => {

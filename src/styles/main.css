@@ -65,6 +65,14 @@
     background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /*
+     * Keep clear of the notch, rounded corners and home bar. The page asks to draw edge to edge
+     * (viewport-fit=cover), which the mobile app and the installed web app on iPhone do; in a
+     * normal browser tab these insets are 0.
+     */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
   }
   ::selection {
     background: rgb(226 182 90 / 0.35);
@@ -83,6 +91,16 @@
   .topbar {
     @apply sticky top-0 z-20 flex h-14 w-full items-center justify-between gap-3 border-b border-line
       bg-night/75 px-[clamp(12px,2vw,28px)] backdrop-blur-xl;
+    /* Under the status bar on phones (see body): the bar grows by the inset and keeps its 56px row. */
+    height: calc(3.5rem + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+
+  /* Phones: the top bar grows to two rows so the page tabs get their own (see Panel's navSlot). */
+  @media (max-width: 639px) {
+    .topbar {
+      @apply h-auto flex-wrap gap-y-2 py-2;
+    }
   }
 
   /*
@@ -92,7 +110,7 @@
    */
   .board-wrap {
     --pad: clamp(12px, 2vh, 24px);
-    --bar: 56px;
+    --bar: calc(56px + env(safe-area-inset-top));
     --gutter: clamp(12px, 2vw, 32px);
     --gap: clamp(16px, 2.5vw, 40px);
     width: min(calc(100vh - var(--bar) - 2 * var(--pad)), calc(100vw - 360px - 2 * var(--gutter) - var(--gap)));

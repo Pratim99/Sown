@@ -233,8 +233,15 @@ describe.skipIf(!url || !anonKey || !serviceKey)('ranked matches on Supabase', (
 
     // The Leaderboards tab's reads: recent rating changes, the wins board, and
     // a rank count that includes Gina (listed: 13 rated matches) when counting from just below her rating.
-    const recent = await gina.ratingChangesSince(new Date(Date.now() - 3_600_000), 1000);
-    expect(recent.map((r) => r.player)).toEqual(expect.arrayContaining([ginaId, hugoId]));
+    const recent = await gina.ratingGains(new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000), 1, 200);
+    expect(recent).toEqual(expect.arrayContaining([
+      expect.objectContaining({ player: ginaId, gain: expected[0], matches: 1 }),
+      expect.objectContaining({ player: hugoId, gain: expected[1], matches: 1 }),
+    ]));
+    // Too few matches for a season place (3 needed), and no finished season has trophies for them yet.
+    expect((await gina.ratingGains(new Date(Date.now() - 3_600_000), new Date(Date.now() + 60_000), 3, 200))
+      .map((g) => g.player)).not.toContain(ginaId);
+    expect(await gina.seasonTrophies([ginaId, hugoId])).toEqual([]);
     expect((await gina.leaderboard(1000, 'wins')).map((p) => p.id)).toContain(ginaId);
     expect(await gina.playersRatedAbove(g.rating - 1)).toBeGreaterThanOrEqual(1);
 
@@ -270,4 +277,32 @@ describe.skipIf(!url || !anonKey || !serviceKey)('ranked matches on Supabase', (
     expect(sown.clock_ms[0]).toBeGreaterThan(RANKED.baseMs + RANKED.incrementMs - 10_000);
     expect(sown.clock_ms[0]).toBeLessThanOrEqual(RANKED.baseMs + RANKED.incrementMs);
   }, 60_000);
+
+  it('awards trophies to the top three of a finished season with 3+ matches', async () => {
+    const admin = createClient(url!, serviceKey!, { auth: { persistSession: false } });
+    const [kim, lea, max, ned] = await Promise.all(['kim', 'lea', 'max', 'ned'].map(newPlayer));
+    const ids = [kim, lea, max, ned].map((p) => p.user()!.id);
+    // A day in last month (UTC), far from the month's edges.
+    const now = new Date();
+    const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15, 12)).toISOString();
+    // Each player plays three rated matches last month: kim +60, lea +30, max +15, ned -40.
+    const gains = [[20, 20, 20], [10, 10, 10], [5, 5, 5], [-20, -10, -10]];
+    for (let p = 0; p < 4; p++) {
+      for (const delta of gains[p]) {
+        const { data: m, error } = await admin.from('matches')
+          .insert({ player_a: ids[p], player_b: ids[(p + 1) % 4], a_first_side: 0, status: 'finished' }).select('id').single();
+        expect(error).toBeNull();
+        const row = { player: ids[p], match_id: m!.id, rating_before: 1200, rating_after: 1200 + delta, created_at: lastMonth };
+        expect((await admin.from('rating_history').insert(row)).error).toBeNull();
+      }
+    }
+    const trophies = await ned.seasonTrophies(ids);
+    const season = lastMonth.slice(0, 7) + '-01';
+    expect(trophies).toEqual(expect.arrayContaining([
+      { player: ids[0], season, place: 1 },
+      { player: ids[1], season, place: 2 },
+    ]));
+    // Other test players may have played last month too; Ned lost rating, so he never gets one.
+    expect(trophies.map((t) => t.player)).not.toContain(ids[3]);
+  }, 30_000);
 });

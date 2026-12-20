@@ -12,15 +12,22 @@ import { USERNAME_PATTERN, type OnlineGame, type Profile } from '../../online/pr
 import { LEADERBOARD_MIN_MATCHES, PROVISIONAL_MATCHES, formatRating, isProvisional } from '../../online/rating';
 import { TIME_CONTROLS, describeTimeControl, formatClock } from '../../online/turnClock';
 import type { CaptchaStatus } from '../../online/turnstile';
+import type { AuthProviders } from '../../online/backend';
+import { flairBadge, titleLine } from '../cosmetics/badges';
 import { clearChildren, htmlEl } from '../dom';
+import type { RecentItem, RematchState } from './history';
 
 /** What the player can ask the online coordinator to do. */
 export interface OnlineActions {
   signIn(email: string, password: string): void;
   signUp(email: string, password: string, username: string): void;
   signOut(): void;
-  /** Leaves for Google's sign-in page. */
+  /** Signs in with Google (Google's page on the website, the phone's sheet in the app). */
   signInWithGoogle(): void;
+  /** Signs in with Apple, the same way. */
+  signInWithApple(): void;
+  /** Deletes the signed-in account for good (after the player confirmed twice). */
+  deleteAccount(): void;
   /** Sets the username of an account made through Google. */
   chooseUsername(username: string): void;
   /** Opens the "forgot your password?" screen, with `email` filled in if the player typed one. */
@@ -41,7 +48,18 @@ export interface OnlineActions {
   cancelSearch(): void;
   joinGame(code: string): void;
   resumeGame(gameId: string): void;
+  /** Opens a finished game exactly as it is (from the recent list, or another game of the same match). */
+  openPastGame(gameId: string): void;
+  /** Withdraws the waiting game on screen (the invited player of a rematch offer declines it this way). */
   cancelGame(): void;
+  /** Offers a rematch of the finished game on screen (or accepts the opponent's, if they offered first). */
+  offerRematch(): void;
+  /** Accepts rematch offer `gameId`. */
+  acceptRematch(gameId: string): void;
+  /** Declines rematch offer `gameId`. */
+  declineRematch(gameId: string): void;
+  /** Shows the finished game on screen as it stood after `ply` half-moves. */
+  reviewTo(ply: number): void;
   /** Resigns the game on screen; `wholeMatch` concedes its ranked match too. */
   resign(wholeMatch: boolean): void;
   /** Opens the next game of the match on screen. */
@@ -55,12 +73,16 @@ export interface OpenGameItem {
   /** The opponent's username, or null while nobody has joined. */
   opponent: string | null;
   yourTurn: boolean;
+  /** True for a rematch offer made to the local player (by `opponent`). */
+  offeredToYou: boolean;
 }
 
 /** Everything the lobby screen shows. */
 export interface LobbyModel {
   profile: Profile | null;
   openGames: OpenGameItem[];
+  /** Recent casual games and ranked matches, most recent first. */
+  recent: RecentItem[];
 }
 
 /** A search for an opponent in progress, as shown in the card. */
@@ -106,6 +128,12 @@ export interface GameModel {
   inviteUrl: string | null;
   /** The game's ranked match, or null for a casual game (or while it loads). */
   match: MatchModel | null;
+  /** The rematch line under a finished game, or null when none applies. */
+  rematch: RematchState | null;
+  /** A finished game's replay position: `ply` of `total` half-moves shown. Null while the game is not over. */
+  review: { ply: number; total: number } | null;
+  /** The games of a finished ranked match, to switch between (empty otherwise). */
+  matchGames: { id: string; number: number }[];
 }
 
 /** The line under the human check for each of its states (null: no line). */
@@ -133,6 +161,9 @@ const GOOGLE_MARK: [string, string][] = [
   ['#FBBC05', 'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'],
   ['#34A853', 'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'],
 ];
+
+/** Apple's logo as one path (viewBox 0 0 814 1000), for the Sign in with Apple button. */
+const APPLE_MARK = 'M788 341c-6 4-108 62-108 190 0 148 130 200 134 202-1 3-21 72-69 142-43 62-88 124-156 124s-86-40-165-40c-77 0-104 41-166 41s-106-57-156-127C44 791 0 671 0 556c0-184 120-282 238-282 63 0 115 41 155 41 38 0 97-44 168-44 27 0 124 2 188 70zM555 169c30-35 51-84 51-133 0-7-1-14-2-19-48 2-105 32-140 72-27 31-53 80-53 130 0 8 1 15 2 18 3 1 8 1 13 1 43 0 97-29 129-69z';
 
 /** Shortest password the forms accept (Supabase checks its own minimum too). */
 export const MIN_PASSWORD_LENGTH = 8;
@@ -181,10 +212,11 @@ export class OnlineView {
    * Shows the sign-in / create-account form. `hint` explains why (e.g. an
    * invite link needs an account). With `captcha`, the form gets an empty
    * slot for the human check, which is returned for the caller to fill, and
-   * its submit button stays off until setCaptchaStatus('ready'). With
-   * `google`, a "Continue with Google" button sits above the form.
+   * its submit button stays off until setCaptchaStatus('ready'). Each
+   * provider in `providers` gets a "Continue with …" button above the form
+   * (Apple first, as Apple's design rules ask for in the iOS app).
    */
-  showSignedOut(hint: string | null, captcha = false, google = false): HTMLElement | null {
+  showSignedOut(hint: string | null, captcha = false, providers: AuthProviders = { google: false, apple: false }): HTMLElement | null {
     let signUp = false;
     const email = htmlEl('input', { type: 'email', name: 'email', autocomplete: 'email', required: '', class: INPUT });
     const password = htmlEl('input', {
@@ -229,8 +261,9 @@ export class OnlineView {
       else this.actions.signIn(email.value.trim(), password.value);
     });
     const intro = hint ?? 'Sign in to play other people, keep your record and climb the leaderboard.';
-    const googleRow = google ? [this.googleButton(), htmlEl('p', { class: 'text-center text-xs text-ink-faint' }, ['or'])] : [];
-    this.setBody([htmlEl('p', { class: 'text-sm text-ink-dim' }, [intro]), ...googleRow, form]);
+    const providerButtons = [...(providers.apple ? [this.appleButton()] : []), ...(providers.google ? [this.googleButton()] : [])];
+    const providerRow = providerButtons.length ? [...providerButtons, htmlEl('p', { class: 'text-center text-xs text-ink-faint' }, ['or'])] : [];
+    this.setBody([htmlEl('p', { class: 'text-sm text-ink-dim' }, [intro]), ...providerRow, form]);
     this.authSubmit = submit;
     this.captchaNote = note;
     if (captcha) this.setCaptchaStatus('pending');
@@ -342,8 +375,12 @@ export class OnlineView {
   /** Shows the lobby: your profile, start or join a game, and your unfinished games. */
   showLobby(model: LobbyModel): void {
     const p = model.profile;
+    const title = titleLine(p?.title);
     const who = htmlEl('div', { class: 'flex items-baseline justify-between gap-2' }, [
-      htmlEl('span', { class: 'text-lg font-semibold text-ink' }, [p?.username ?? '…']),
+      htmlEl('span', { class: 'flex min-w-0 flex-col' }, [
+        htmlEl('span', { class: 'flex items-center gap-1.5 text-lg font-semibold text-ink' }, [p?.username ?? '…', ...present(flairBadge(p?.flair, 18))]),
+        ...present(title),
+      ]),
       htmlEl('span', { class: 'text-sm text-ink-dim tabular-nums' }, [p ? `Rating ${ratingOf(p)} · ${record(p)}` : '']),
     ]);
 
@@ -376,8 +413,10 @@ export class OnlineView {
     });
 
     const games = model.openGames.map((item) => this.openGameRow(item));
-    const signOut = htmlEl('button', { type: 'button', class: 'self-start text-sm text-ink-faint underline-offset-2 hover:text-ink hover:underline' }, ['Sign out']);
+    const recent = model.recent.map((item) => this.recentRow(item));
+    const signOut = htmlEl('button', { type: 'button', class: 'text-sm text-ink-faint underline-offset-2 hover:text-ink hover:underline' }, ['Sign out']);
     signOut.addEventListener('click', () => this.actions.signOut());
+    const accountRow = htmlEl('div', { class: 'flex flex-wrap items-center justify-between gap-2' }, [signOut, this.deleteAccountButton()]);
 
     this.setBody([
       who,
@@ -390,7 +429,10 @@ export class OnlineView {
       ...(games.length ? [htmlEl('div', { class: 'flex flex-col gap-1.5' }, [
         htmlEl('h3', { class: 'text-xs font-medium text-ink-faint' }, ['Your games']), ...games,
       ])] : []),
-      signOut,
+      ...(recent.length ? [htmlEl('div', { class: 'flex flex-col gap-1.5' }, [
+        htmlEl('h3', { class: 'text-xs font-medium text-ink-faint' }, ['Recent games']), ...recent,
+      ])] : []),
+      accountRow,
     ]);
   }
 
@@ -441,6 +483,7 @@ export class OnlineView {
         htmlEl('span', { class: 'flex items-center gap-1.5' }, [
           htmlEl('span', { class: `inline-block size-3 rounded-full bead-${p}` }),
           htmlEl('span', { class: side === p ? 'text-gold-hi' : 'text-ink' }, [side === p ? `${name} (you)` : name]),
+          ...present(flairBadge(profile?.flair, 14)),
         ]),
         htmlEl('span', { class: 'text-ink-faint tabular-nums' }, [
           profile ? `${PLAYER_NAMES[p]} · ${ratingOf(profile)}${delta !== null ? ` (${delta >= 0 ? '+' : ''}${delta})` : ''}` : PLAYER_NAMES[p],
@@ -449,7 +492,9 @@ export class OnlineView {
       ]);
     })));
 
-    if (game.status === 'waiting' && model.inviteUrl && game.code) {
+    if (game.status === 'waiting' && game.invited) {
+      rows.push(...this.rematchOfferRows(model));
+    } else if (game.status === 'waiting' && model.inviteUrl && game.code) {
       const inviteUrl = model.inviteUrl;
       const link = htmlEl('input', { type: 'text', readonly: '', value: inviteUrl, class: `${INPUT} min-w-0 flex-1`, 'aria-label': 'Invite link' });
       const copy = htmlEl('button', { type: 'button', class: 'btn' }, ['Copy']);
@@ -480,7 +525,7 @@ export class OnlineView {
     } else {
       rows.push(htmlEl('p', { class: 'text-sm text-ink' }, [describeEnd(game, side, players)]));
       const match = model.match;
-      if (match && game.next_game) {
+      if (match && game.next_game && match.match.status !== 'finished') {
         const next = (game.match_game ?? 0) + 1;
         const yourSide = match.role ? sideOfRole(match.match, next, match.role) : null;
         rows.push(
@@ -495,10 +540,105 @@ export class OnlineView {
         );
       } else {
         if (match?.match.status === 'finished') rows.push(htmlEl('p', { class: 'text-sm text-gold-hi' }, [describeMatchEnd(match, game.result?.reason === 'abandon')]));
-        rows.push(this.button('Back to lobby', () => this.actions.backToLobby(), undefined, true));
+        if (model.matchGames.length > 1) rows.push(this.matchGameLinks(model));
+        if (model.review) rows.push(this.reviewControls(model.review));
+        rows.push(...this.rematchRows(model));
       }
     }
     this.setBody(rows);
+  }
+
+  /**
+   * The card of a waiting rematch offer: for the player who offered it, a
+   * note and Withdraw; for the invited player, Accept and Decline.
+   */
+  private rematchOfferRows(model: GameModel): HTMLElement[] {
+    const { game, side, players } = model;
+    const note = 'text-sm text-ink-dim';
+    if (side !== null) {
+      const opponent = players[1 - side]?.username ?? 'your opponent';
+      return [
+        htmlEl('p', { class: note }, [`You offered ${opponent} a rematch: you play ${PLAYER_NAMES[side]}. It starts when they accept.`]),
+        htmlEl('div', { class: 'flex gap-2.5 [&>*]:flex-1' }, [
+          this.button('Lobby', () => this.actions.backToLobby()),
+          this.button('Withdraw', () => this.actions.cancelGame()),
+        ]),
+      ];
+    }
+    const yours: Player = game.dark === null ? 0 : 1;
+    const offeredBy = players[1 - yours]?.username ?? 'Your opponent';
+    return [
+      htmlEl('p', { class: note }, [`${offeredBy} offers a rematch: you play ${PLAYER_NAMES[yours]}.`]),
+      htmlEl('div', { class: 'flex gap-2.5 [&>*]:flex-1' }, [
+        this.button('Decline', () => this.actions.declineRematch(game.id)),
+        this.button('Accept', () => this.actions.acceptRematch(game.id), undefined, true),
+      ]),
+      this.button('Back to lobby', () => this.actions.backToLobby()),
+    ];
+  }
+
+  /** The rematch line and buttons under a finished game (or just Back to lobby when none applies). */
+  private rematchRows(model: GameModel): HTMLElement[] {
+    const state = model.rematch;
+    const lobby = (gold: boolean) => this.button('Back to lobby', () => this.actions.backToLobby(), undefined, gold);
+    const pair = (...buttons: HTMLElement[]) => htmlEl('div', { class: 'flex gap-2.5 [&>*]:flex-1' }, buttons);
+    const note = (text: string) => htmlEl('p', { class: 'text-sm text-ink-dim' }, [text]);
+    const opponent = model.side === null ? null : model.players[1 - model.side]?.username ?? 'Your opponent';
+    switch (state?.kind) {
+      case 'available':
+        return [pair(lobby(false), this.button('Rematch', () => this.actions.offerRematch(), 'Play again, colours swapped', true))];
+      case 'offered':
+        return [note(`You offered ${opponent ?? 'them'} a rematch.`), pair(lobby(false), this.button('Open offer', () => this.actions.resumeGame(state.gameId)))];
+      case 'invited':
+        return [
+          note(`${opponent} offers a rematch: you play ${PLAYER_NAMES[state.side]}.`),
+          pair(this.button('Decline', () => this.actions.declineRematch(state.gameId)),
+            this.button('Accept', () => this.actions.acceptRematch(state.gameId), undefined, true)),
+          lobby(false),
+        ];
+      case 'started':
+        return [pair(lobby(false), this.button('Open rematch', () => this.actions.resumeGame(state.gameId), undefined, true))];
+      case 'closed':
+        return [note('The rematch was declined or withdrawn.'), lobby(true)];
+      default:
+        return [lobby(true)];
+    }
+  }
+
+  /** Buttons to switch between the games of a finished ranked match, the one on screen marked. */
+  private matchGameLinks(model: GameModel): HTMLElement {
+    return htmlEl('div', { class: 'flex flex-wrap items-center gap-1.5 text-sm' }, [
+      htmlEl('span', { class: 'text-ink-faint' }, ['Games']),
+      ...model.matchGames.map(({ id, number }) => {
+        const current = id === model.game.id;
+        const btn = this.button(String(number), () => this.actions.openPastGame(id), `Game ${number} of the match`);
+        btn.classList.add('px-2.5', 'py-0.5');
+        if (current) {
+          btn.classList.add('btn-gold');
+          btn.setAttribute('aria-current', 'true');
+        }
+        return btn;
+      }),
+    ]);
+  }
+
+  /** Step-through controls for a finished game: first, back, "Move k of n", forward, last. */
+  private reviewControls(review: { ply: number; total: number }): HTMLElement {
+    const { ply, total } = review;
+    const step = (label: string, title: string, to: number, enabled: boolean) => {
+      const btn = this.button(label, () => this.actions.reviewTo(to), title);
+      btn.setAttribute('aria-label', title);
+      btn.classList.add('px-2.5', 'py-0.5');
+      btn.disabled = !enabled;
+      return btn;
+    };
+    return htmlEl('div', { class: 'flex items-center justify-between gap-1.5 text-sm' }, [
+      step('⏮', 'First move', 0, ply > 0),
+      step('◀', 'Previous move', ply - 1, ply > 0),
+      htmlEl('span', { class: 'tabular-nums text-ink-dim', 'data-review': '' }, [`Move ${ply} of ${total}`]),
+      step('▶', 'Next move', ply + 1, ply < total),
+      step('⏭', 'Last move', total, ply < total),
+    ]);
   }
 
   /**
@@ -588,6 +728,49 @@ export class OnlineView {
     return btn;
   }
 
+  /**
+   * Makes the "Sign in with Apple" button: white Apple mark on black, as
+   * Apple's design rules ask for on dark backgrounds.
+   */
+  private appleButton(): HTMLButtonElement {
+    const btn = this.button('Continue with Apple', () => this.actions.signInWithApple());
+    btn.classList.add('flex', 'items-center', 'justify-center', 'gap-2', '!bg-black', '!text-white');
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 814 1000');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('d', APPLE_MARK);
+    svg.append(path);
+    btn.prepend(svg);
+    return btn;
+  }
+
+  /**
+   * Makes the "Delete account" button. It takes three clicks: the first
+   * arms it, the second shows what will be lost, the third deletes.
+   */
+  private deleteAccountButton(): HTMLButtonElement {
+    let step = 0;
+    const btn = htmlEl('button', { type: 'button', class: 'text-sm text-ink-faint underline-offset-2 hover:text-[#ffb3c0] hover:underline' }, ['Delete account']);
+    btn.addEventListener('click', () => {
+      step += 1;
+      if (step === 1) {
+        btn.textContent = 'Delete account? Click again';
+        btn.classList.add('text-[#ffb3c0]');
+      } else if (step === 2) {
+        btn.textContent = 'Rating and record are lost for good. Delete?';
+      } else {
+        btn.disabled = true;
+        this.actions.deleteAccount();
+      }
+    });
+    return btn;
+  }
+
   /** Makes a button that calls `onClick`. */
   private button(label: string, onClick: () => void, title?: string, gold = false): HTMLButtonElement {
     const btn = htmlEl('button', { type: 'button', class: gold ? 'btn btn-gold' : 'btn', title }, [label]);
@@ -614,16 +797,33 @@ export class OnlineView {
   }
 
   /** One row of the "Your games" list, with a Resume button. */
+  /** One line of "Recent games": e.g. "Ranked vs bob · won 3–1 · +12 · Dec 17", with a Review button. */
+  private recentRow(item: RecentItem): HTMLElement {
+    const kind = item.mode === 'ranked' ? 'Ranked' : 'Casual';
+    const parts = [`${kind} vs ${item.opponent ?? '…'}`, item.score ? `${item.outcome} ${item.score}` : item.outcome];
+    if (item.ratingDelta !== null) parts.push(`${item.ratingDelta >= 0 ? '+' : ''}${item.ratingDelta}`);
+    parts.push(new Date(item.endedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+    const open = this.button('Review', () => this.actions.openPastGame(item.gameId));
+    open.classList.add('px-3', 'py-1', 'text-sm');
+    const tone = item.outcome === 'won' ? 'text-ink' : 'text-ink-dim';
+    return htmlEl('div', { class: 'flex items-center justify-between gap-2 text-sm' }, [
+      htmlEl('span', { class: tone }, [parts.join(' · ')]),
+      open,
+    ]);
+  }
+
+  /** One line of "Your games": an unfinished game or a rematch offer, with an Open button. */
   private openGameRow(item: OpenGameItem): HTMLElement {
     const { game } = item;
     const kind = game.mode === 'ranked' ? `Ranked${game.match_game ? ` game ${game.match_game}` : ''}` : 'Casual';
-    const text = game.status === 'waiting'
-      ? `${kind} · waiting for an opponent${game.code ? ` · code ${game.code}` : ''}`
-      : `${kind} vs ${item.opponent ?? '…'} · ${item.yourTurn ? 'your turn' : 'their turn'}`;
+    const text = item.offeredToYou ? `${kind} rematch offered by ${item.opponent ?? '…'}`
+      : game.status === 'waiting' && game.invited ? `${kind} rematch offered to ${item.opponent ?? '…'}`
+        : game.status === 'waiting' ? `${kind} · waiting for an opponent${game.code ? ` · code ${game.code}` : ''}`
+          : `${kind} vs ${item.opponent ?? '…'} · ${item.yourTurn ? 'your turn' : 'their turn'}`;
     const resume = this.button('Open', () => this.actions.resumeGame(game.id));
     resume.classList.add('px-3', 'py-1', 'text-sm');
     return htmlEl('div', { class: 'flex items-center justify-between gap-2 text-sm' }, [
-      htmlEl('span', { class: item.yourTurn ? 'text-gold-hi' : 'text-ink-dim' }, [text]),
+      htmlEl('span', { class: item.yourTurn || item.offeredToYou ? 'text-gold-hi' : 'text-ink-dim' }, [text]),
       resume,
     ]);
   }
@@ -663,7 +863,9 @@ function record(p: Profile): string {
 
 /** One sentence describing how a finished or cancelled game ended. */
 export function describeEnd(game: OnlineGame, side: Player | null, players: [Profile | null, Profile | null]): string {
-  if (game.status === 'aborted') return 'This game was cancelled before anyone joined.';
+  if (game.status === 'aborted') {
+    return game.invited ? 'The rematch was declined or withdrawn.' : 'This game was cancelled before anyone joined.';
+  }
   const r = game.result;
   if (!r) return 'This game is over.';
   if (r.winner === null) return 'The game ended in a draw.';
@@ -722,4 +924,9 @@ function gameHeading(model: GameModel): HTMLElement {
     htmlEl('p', { class: line }, [`Ranked match${which} · ${describeTimeControl(TIME_CONTROLS.ranked)}`]),
     ...(match ? [htmlEl('p', { class: 'text-base font-semibold text-ink tabular-nums', 'data-score': '' }, [describeScore(match)])] : []),
   ]);
+}
+
+/** `el` as a one-item list, or an empty list when it is null (for optional children). */
+function present(el: HTMLElement | null): HTMLElement[] {
+  return el ? [el] : [];
 }

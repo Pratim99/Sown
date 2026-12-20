@@ -14,8 +14,13 @@
  * check on the sign-in and password reset forms and sends its token with
  * each attempt.
  *
- * Google sign-in: when the Supabase project has Google turned on, the form
- * offers "Continue with Google". A new Google account first picks a username.
+ * Google and Apple sign-in: when the Supabase project has them turned on
+ * (and, in the mobile app, the phone can do it natively), the form offers
+ * "Continue with Apple / Google". A new account made this way first picks a
+ * username.
+ *
+ * Account deletion: "Delete account" in the lobby removes the account and
+ * everything tied to it (the app stores require this to be in the app).
  *
  * Password reset: "Forgot your password?" emails a link; the link opens this
  * page signed in for recovery, and the player must choose a new password
@@ -32,12 +37,15 @@ import type { OnlineConfig } from '../../online/config';
 import { roleOf, type GameMode, type OnlineMatch } from '../../online/match';
 import { isNewer, normalizeCode, sideOf, type GameRequest, type OnlineGame, type Profile } from '../../online/protocol';
 import { formatRating } from '../../online/rating';
+import { isNativeApp, shareableBase } from '../../platform/app';
+import { SignInCancelled } from '../../online/nativeSignIn';
 import { Captcha, loadTurnstile } from '../../online/turnstile';
 import { readSaved, writeSaved } from '../storage';
 import { OnlineView, describeEnd, type MatchModel, type OnlineActions } from './OnlineView';
 import { clockStartsInMs, timeLeft, turnTimedOut } from '../../online/turnClock';
 import { Matchmaker } from './Matchmaker';
 import { ActivityWatcher } from './ActivityWatcher';
+import { recentEntries, rematchState, toRecentItem } from './history';
 import { IDLE_LIMIT_MS, IDLE_WARNING_MS, mayHaveLeft } from '../../online/presence';
 
 /** The local player's place in the online game on the board. */
@@ -62,6 +70,11 @@ export interface OnlineBoard {
   showResult(title: string, detail: string): void;
   /** Shows who is signed in (null when nobody is), with their rating once known (formatted, e.g. "1216?"). */
   showAccount(name: string | null, rating?: string): void;
+  /**
+   * The signed-in account changed, or one of its online games ended: the
+   * player's rewards may have changed (see ui/cosmetics/Rewards).
+   */
+  rewardsMayHaveChanged(backend: OnlineBackend): void;
 }
 
 /** Saved-preference name remembering the game on screen, so a reload returns to it (see ../storage). */
@@ -72,6 +85,12 @@ const LEADERBOARD_SIZE = 10;
 
 /** Unfinished games listed in the lobby. */
 const OPEN_GAMES_LIMIT = 8;
+
+/** Casual games and ranked matches listed under "Recent games" in the lobby. */
+const RECENT_GAMES_LIMIT = 8;
+
+/** Finished games read to fill "Recent games" (a ranked match takes up to five of them). */
+const RECENT_GAMES_SCAN = 40;
 
 /** Coordinates the online backend, the online cards and the board. */
 export class OnlineCoordinator implements OnlineActions {
@@ -98,6 +117,14 @@ export class OnlineCoordinator implements OnlineActions {
   /** Reports the local player's activity in the game on screen (see presence.ts), once connected. */
   private activity: ActivityWatcher | null = null;
   private stopWatching: (() => void) | null = null;
+  /** The rematch offered after the finished game on screen, once known, and its live updates. */
+  private rematch: OnlineGame | null = null;
+  private rematchId: string | null = null;
+  private stopWatchingRematch: (() => void) | null = null;
+  /** Half-moves shown while stepping through a finished game; null shows them all. */
+  private reviewPly: number | null = null;
+  /** The games of the finished ranked match on screen, for switching between them. */
+  private matchGames: { id: string; number: number }[] = [];
   /** Cache of profiles by account id (names and ratings). */
   private readonly profiles = new Map<string, Profile>();
   /** Moves are sent one at a time, in order; each send waits for the previous reply. */
@@ -107,7 +134,7 @@ export class OnlineCoordinator implements OnlineActions {
   /** The search for an opponent ("Find opponent"), created once connected. */
   private matchmaker: Matchmaker | null = null;
   /** The project's other sign-in methods, read once after connecting. */
-  private providers: AuthProviders = { google: false };
+  private providers: AuthProviders = { google: false, apple: false };
 
   /** Creates the cards in the panel slots; nothing touches the network until activate(). */
   constructor(
@@ -169,6 +196,7 @@ export class OnlineCoordinator implements OnlineActions {
   /** Shows the right screen for `user`: sign-in, an invited or remembered game, or the lobby. */
   private async enter(user: AuthUser | null): Promise<void> {
     void this.refreshLeaderboard();
+    if (this.backend) this.board.rewardsMayHaveChanged(this.backend);
     this.dropCaptcha();
     // A search belongs to the account that started it.
     this.matchmaker?.abandon();
@@ -242,10 +270,46 @@ export class OnlineCoordinator implements OnlineActions {
     this.backend!.signOut().catch((err) => this.fail(err));
   }
 
-  /** Leaves for Google's sign-in page (the page reloads signed in when Google sends the player back). */
+  /**
+   * Signs in with Google. On the website the page leaves for Google and
+   * reloads signed in; in the app the phone's sheet opens and the auth
+   * listener moves on once Supabase accepts its token.
+   */
   signInWithGoogle(): void {
     this.view.setMessage('Opening Google…');
-    this.backend!.signInWithGoogle().catch((err) => this.fail(err));
+    this.backend!.signInWithGoogle().then(() => this.afterProviderSignIn(), (err) => this.providerFailed(err));
+  }
+
+  /** Signs in with Apple, the same way as signInWithGoogle. */
+  signInWithApple(): void {
+    this.view.setMessage('Opening Apple…');
+    this.backend!.signInWithApple().then(() => this.afterProviderSignIn(), (err) => this.providerFailed(err));
+  }
+
+  /** Clears the "Opening …" note once the app's sheet has signed the player in (the website has already left). */
+  private afterProviderSignIn(): void {
+    if (isNativeApp()) this.view.setMessage(null);
+  }
+
+  /** Reports a failed provider sign-in; closing the sheet is not an error. */
+  private providerFailed(err: unknown): void {
+    if (err instanceof SignInCancelled) this.view.setMessage(null);
+    else this.fail(err, 'Sign-in did not work. Please try again.');
+  }
+
+  /** Deletes the account; the auth listener then shows the signed-out form. */
+  deleteAccount(): void {
+    this.matchmaker?.abandon();
+    this.closeGame();
+    saveCurrentGame(null);
+    this.view.setMessage('Deleting your account…');
+    this.backend!.deleteAccount().then(
+      () => this.view.setMessage('Your account has been deleted.'),
+      (err) => {
+        this.fail(err);
+        void this.showLobby();
+      },
+    );
   }
 
   /** Saves the username a new Google account chose, then carries on as after any sign-in. */
@@ -355,6 +419,90 @@ export class OnlineCoordinator implements OnlineActions {
     }, (err) => this.fail(err));
   }
 
+  /** Opens a finished game exactly as it is, without jumping to its match's current game. */
+  openPastGame(gameId: string): void {
+    this.view.setMessage('Opening…');
+    this.backend!.getGame(gameId).then((g) => {
+      this.view.setMessage(null);
+      if (g) void this.openGame(g, true);
+    }, (err) => this.fail(err));
+  }
+
+  // ---------------------------------------------------------------- rematches
+
+  /** Offers a rematch of the finished game on screen, then shows the offer (or the game, if the opponent had offered first). */
+  offerRematch(): void {
+    if (!this.game) return;
+    void this.request({ action: 'rematch', gameId: this.game.id }, 'Offering a rematch…').then((g) => g && this.openGame(g));
+  }
+
+  /** Accepts rematch offer `gameId` and opens the game it starts. */
+  acceptRematch(gameId: string): void {
+    void this.request({ action: 'accept', gameId }, 'Starting the rematch…').then((g) => g && this.openGame(g));
+  }
+
+  /** Declines rematch offer `gameId`; the card then says so. */
+  declineRematch(gameId: string): void {
+    void this.request({ action: 'cancel', gameId }, 'Declining…').then((g) => {
+      if (!g) return;
+      if (this.game?.id === g.id) this.applyGame(g);
+      else if (this.rematch?.id === g.id) {
+        this.rematch = g;
+        this.renderGame();
+      }
+    });
+  }
+
+  /**
+   * Follows the rematch offered after the finished game on screen, so the
+   * card shows it as it is answered. When an offer seen waiting starts, both
+   * players are taken to it (the one who accepted is already on their way);
+   * one that had already started, like a past game opened for review, is only
+   * offered as a button.
+   */
+  private followRematch(game: OnlineGame): void {
+    if (!game.rematch_game || this.rematchId === game.rematch_game || !this.backend) return;
+    this.stopWatchingRematch?.();
+    const id = game.rematch_game;
+    this.rematchId = id;
+    this.rematch = null;
+    this.stopWatchingRematch = this.backend.watch(id, (g) => {
+      if (this.game?.rematch_game !== g.id) return;
+      const wasWaiting = this.rematch?.status === 'waiting';
+      this.rematch = g;
+      if (wasWaiting && g.status === 'active' && sideOf(g, this.backend?.user()?.id) !== null) void this.openGame(g);
+      else this.renderGame();
+    });
+  }
+
+  // ---------------------------------------------------------------- reviewing finished games
+
+  /** Shows the finished game on screen as it stood after `ply` half-moves. */
+  reviewTo(ply: number): void {
+    const game = this.game;
+    if (!game || game.status !== 'finished') return;
+    const to = Math.max(0, Math.min(game.moves.length, ply));
+    this.reviewPly = to === game.moves.length ? null : to;
+    this.board.showOnlineGame(this.seat(), this.shownMoves(), true);
+    this.renderGame();
+  }
+
+  /** The moves the board shows: all of them, or the first `reviewPly` while stepping through a finished game. */
+  private shownMoves(): Move[] {
+    const moves = this.game?.moves ?? [];
+    return this.reviewPly === null ? moves : moves.slice(0, this.reviewPly);
+  }
+
+  /** Loads the games of `game`'s ranked match once it is over, for switching between them. */
+  private async loadMatchGames(game: OnlineGame): Promise<void> {
+    if (!game.match_id || !this.backend || this.matchGames.some((g) => g.id === game.id)) return;
+    const games = await this.backend.matchGames(game.match_id).catch(() => []);
+    if (this.game?.id !== game.id) return;
+    this.matchGames = games.filter((g) => g.status === 'finished' && g.match_game !== null)
+      .map((g) => ({ id: g.id, number: g.match_game! }));
+    this.renderGame();
+  }
+
   /** Cancels the waiting game on screen. */
   cancelGame(): void {
     if (!this.game) return;
@@ -413,11 +561,12 @@ export class OnlineCoordinator implements OnlineActions {
   /**
    * Puts `game` on the board and follows it live. An earlier, finished game
    * of a ranked match that has moved on (e.g. opened from an old invite link)
-   * is skipped in favour of the match's current game.
+   * is skipped in favour of the match's current game, unless `exact` (a
+   * past game opened for review).
    */
-  private async openGame(game: OnlineGame): Promise<void> {
+  private async openGame(game: OnlineGame, exact = false): Promise<void> {
     if (!this.active) return;
-    game = await this.currentGameOf(game);
+    if (!exact) game = await this.currentGameOf(game);
     this.closeGame();
     this.game = null;
     this.match = null;
@@ -436,6 +585,12 @@ export class OnlineCoordinator implements OnlineActions {
     this.clockTimer = null;
     this.activity?.follow(null);
     this.clearIdleWarning();
+    this.stopWatchingRematch?.();
+    this.stopWatchingRematch = null;
+    this.rematch = null;
+    this.rematchId = null;
+    this.reviewPly = null;
+    this.matchGames = [];
     this.game = null;
     this.match = null;
   }
@@ -544,12 +699,17 @@ export class OnlineCoordinator implements OnlineActions {
     // A ranked game's match changes when a game of it ends; load it then, and when the game first opens.
     if (next.match_id && (justEnded || !this.match)) void this.refreshMatch(next);
 
-    void this.loadProfiles([next.dark, next.light]).then((changed) => {
+    if (next.status === 'finished') {
+      this.followRematch(next);
+      if (next.match_id) void this.loadMatchGames(next);
+    }
+
+    void this.loadProfiles([next.dark, next.light, next.invited]).then((changed) => {
       if (!changed || this.game?.id !== next.id) return;
       this.renderGame();
-      this.board.showOnlineGame(this.seat(), this.game.moves);
+      this.board.showOnlineGame(this.seat(), this.shownMoves());
     });
-    this.board.showOnlineGame(this.seat(), next.moves, force);
+    this.board.showOnlineGame(this.seat(), this.shownMoves(), force);
     this.renderGame();
     this.tickClock();
 
@@ -563,7 +723,20 @@ export class OnlineCoordinator implements OnlineActions {
       }
       void this.refreshLeaderboard();
       void this.refreshAccount();
+      if (this.backend) this.board.rewardsMayHaveChanged(this.backend);
     }
+  }
+
+  /**
+   * The signed-in player equipped another flair or title (on the Rewards
+   * tab): reloads their profile and redraws the lobby or game card with it.
+   */
+  async profileChanged(): Promise<void> {
+    const me = this.backend?.user();
+    if (!me || !this.active) return;
+    await this.loadProfiles([me.id], true);
+    if (this.game) this.renderGame();
+    else await this.showLobby();
   }
 
   /** Reloads the signed-in player's profile and shows their name and rating in the header. */
@@ -580,11 +753,15 @@ export class OnlineCoordinator implements OnlineActions {
     return this.game ? sideOf(this.game, this.backend?.user()?.id) : null;
   }
 
-  /** Profiles of the current game's Dark and Light players, where known. */
+  /**
+   * Profiles of the current game's Dark and Light players, where known. A
+   * waiting rematch offer shows the invited player in the seat kept for them.
+   */
   private players(): [Profile | null, Profile | null] {
     const g = this.game;
     const get = (id: string | null | undefined) => (id ? this.profiles.get(id) ?? null : null);
-    return [get(g?.dark), get(g?.light)];
+    const invited = g?.status === 'waiting' ? g.invited : null;
+    return [get(g?.dark ?? invited), get(g?.light ?? invited)];
   }
 
   /** The seat description handed to the board. */
@@ -602,7 +779,16 @@ export class OnlineCoordinator implements OnlineActions {
   private renderGame(): void {
     const game = this.game;
     if (!game || !this.active) return;
-    this.view.showGame({ game, side: this.side(), players: this.players(), inviteUrl: inviteUrl(game.code), match: this.matchModel() });
+    this.view.showGame({
+      game,
+      side: this.side(),
+      players: this.players(),
+      inviteUrl: inviteUrl(game.code),
+      match: this.matchModel(),
+      rematch: rematchState(game, this.rematch, this.backend?.user()?.id),
+      review: game.status === 'finished' ? { ply: this.reviewPly ?? game.moves.length, total: game.moves.length } : null,
+      matchGames: this.matchGames,
+    });
   }
 
   /** The match shown with the current game: its row, the players' names by role, and the local player's role. */
@@ -618,22 +804,29 @@ export class OnlineCoordinator implements OnlineActions {
     const backend = this.backend;
     const me = backend?.user();
     if (!backend || !me || !this.active) return;
-    this.view.showLobby({ profile: this.profiles.get(me.id) ?? null, openGames: [] });
+    this.view.showLobby({ profile: this.profiles.get(me.id) ?? null, openGames: [], recent: [] });
     try {
-      const games = await backend.myOpenGames(OPEN_GAMES_LIMIT);
-      await this.loadProfiles([me.id, ...games.flatMap((g) => [g.dark, g.light])], true);
+      const [games, finished] = await Promise.all([backend.myOpenGames(OPEN_GAMES_LIMIT), backend.myFinishedGames(RECENT_GAMES_SCAN)]);
+      const entries = recentEntries(finished, RECENT_GAMES_LIMIT);
+      const matches = await backend.getMatches(entries.flatMap((g) => (g.match_id ? [g.match_id] : [])));
+      await this.loadProfiles([me.id, ...[...games, ...entries].flatMap((g) => [g.dark, g.light, g.created_by])], true);
       if (this.game || !this.active) return;
+      const names = new Map([...this.profiles.values()].map((p) => [p.id, p.username]));
+      const matchById = new Map(matches.map((m) => [m.id, m]));
       this.view.showLobby({
         profile: this.profiles.get(me.id) ?? null,
         openGames: games.map((game) => {
           const side = sideOf(game, me.id);
-          const oppId = side === 0 ? game.light : game.dark;
+          // A rematch offer made to us has no seat for us yet: the opponent is whoever offered it.
+          const oppId = side === null ? game.created_by : side === 0 ? game.light : game.dark;
           return {
             game,
-            opponent: oppId ? this.profiles.get(oppId)?.username ?? null : null,
+            opponent: oppId ? names.get(oppId) ?? null : null,
             yourTurn: game.status === 'active' && game.to_move === side,
+            offeredToYou: side === null && game.invited === me.id,
           };
         }),
+        recent: entries.flatMap((g) => toRecentItem(g, g.match_id ? matchById.get(g.match_id) ?? null : null, me.id, names) ?? []),
       });
     } catch (err) {
       this.fail(err);
@@ -680,7 +873,7 @@ export class OnlineCoordinator implements OnlineActions {
   /** Shows the sign-in form (with the human check when configured). */
   private showSignInForm(): void {
     const hint = this.pendingInvite ? 'Sign in or create an account to join the game you were invited to.' : null;
-    const slot = this.view.showSignedOut(hint, Boolean(this.config.turnstileSiteKey), this.providers.google);
+    const slot = this.view.showSignedOut(hint, Boolean(this.config.turnstileSiteKey), this.providers);
     if (slot) void this.mountCaptcha(slot, 'auth');
   }
 
@@ -739,9 +932,12 @@ export class OnlineCoordinator implements OnlineActions {
   }
 }
 
-/** The shareable link for an invite code (this page with ?game=CODE), or null while the code is unknown. */
+/**
+ * The shareable link for an invite code (this page with ?game=CODE; the
+ * public website when playing in the app), or null while the code is unknown.
+ */
 function inviteUrl(code: string): string | null {
-  return code ? `${location.origin}${location.pathname}?game=${code}` : null;
+  return code ? `${shareableBase(location.href)}?game=${code}` : null;
 }
 
 /** Reads the remembered current game id. */

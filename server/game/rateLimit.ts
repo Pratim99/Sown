@@ -49,7 +49,7 @@ export interface RateLimiter {
 
 /** The buckets a request counts against, general budget first. */
 export function bucketsFor(req: GameRequest | null): RateBucket[] {
-  if (req?.action === 'create') return ['request', 'create'];
+  if (req?.action === 'create' || req?.action === 'rematch') return ['request', 'create'];
   if (req?.action === 'join') return ['request', 'join'];
   if (req?.action === 'seek' || req?.action === 'unseek') return ['request', 'seek'];
   return ['request'];

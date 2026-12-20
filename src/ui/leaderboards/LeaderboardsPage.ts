@@ -1,29 +1,29 @@
 /**
  * Runs the Leaderboards tab: loads the shared online backend on first open,
- * reads the open board, every listed player's win streak, and the signed-in
- * player's standing, and hands them to LeaderboardsView.
+ * reads the open board, every listed player's win streak and best season
+ * trophy, and the signed-in player's standing (including this season), and
+ * hands them to LeaderboardsView.
  *
  * Boards are read fresh when the tab opens or a board is picked, unless the
  * same board was read less than REFRESH_MS ago. Results that arrive after the
  * player switched to another board are dropped.
  *
- * Technical debt: the "This week" board adds up rating_history rows in the
- * browser (at most CLIMB_ROWS_LIMIT of them). That is fine for today's
- * player numbers; once a week holds thousands of rated matches it should
- * become a database view or function that returns the totals.
+ * The season and "This week" boards are counted by the database
+ * (rating_gains; see supabase/migrations/20261218040000_seasons.sql).
  */
 import { loadBackend, type OnlineBackend } from '../../online/backend';
 import type { OnlineConfig } from '../../online/config';
-import { boardScore, climbers, climbWindowStart, sharedRanks, type BoardKind, type PlayerStats } from '../../online/leaderboards';
+import { boardScore, climbWindowStart, sharedRanks, type BoardKind, type PlayerStats } from '../../online/leaderboards';
 import type { Profile } from '../../online/protocol';
 import { LEADERBOARD_MIN_MATCHES } from '../../online/rating';
+import { SEASON_MIN_MATCHES, bestTrophy, seasonOf, seasonStanding } from '../../online/seasons';
 import { LeaderboardsView, type BoardRow, type Standing } from './LeaderboardsView';
 
 /** Players listed per board. */
 const BOARD_SIZE = 50;
 
-/** Rating changes read for the "This week" board (see the technical-debt note above). */
-const CLIMB_ROWS_LIMIT = 5000;
+/** Season places read to find the signed-in player's own (the most rating_gains returns). */
+const SEASON_STANDING_SIZE = 200;
 
 /** A board read more recently than this is shown again without asking the server. */
 const REFRESH_MS = 30_000;
@@ -44,7 +44,7 @@ interface CachedBoard {
 export class LeaderboardsPage {
   private readonly view: LeaderboardsView;
   private backend: OnlineBackend | null = null;
-  private kind: BoardKind = 'rating';
+  private kind: BoardKind = 'season';
   private readonly cache = new Map<BoardKind, CachedBoard>();
   /** Bumped on every load so late replies for an older request are ignored. */
   private loadId = 0;
@@ -57,6 +57,7 @@ export class LeaderboardsPage {
       onRetry: () => void this.load(true),
     });
     this.view.selectBoard(this.kind);
+    this.view.showSeason(seasonOf(new Date()), new Date());
   }
 
   /** The tab was opened: connect on first use, then refresh the open board and the standing. */
@@ -107,26 +108,34 @@ export class LeaderboardsPage {
     return backend;
   }
 
-  /** Reads one board's rows, ranked, with the signed-in player marked and everyone's win streak filled in. */
+  /** Reads one board's rows, ranked, with the signed-in player marked and everyone's streak and best trophy filled in. */
   private async readBoard(backend: OnlineBackend, kind: BoardKind): Promise<BoardRow[]> {
     const rows = await this.readRanking(backend, kind);
-    if (kind === 'streaks') return rows;
-    const streaks = await readStats(backend, rows.map((r) => r.profile.id));
-    return rows.map((row) => ({ ...row, streak: streaks.get(row.profile.id)?.current_streak ?? 0 }));
+    const ids = rows.map((r) => r.profile.id);
+    const [streaks, trophies] = await Promise.all([
+      kind === 'streaks' ? Promise.resolve(null) : readStats(backend, ids),
+      backend.seasonTrophies(ids),
+    ]);
+    return rows.map((row) => ({
+      ...row,
+      streak: streaks ? streaks.get(row.profile.id)?.current_streak ?? 0 : row.streak,
+      trophy: bestTrophy(trophies.filter((t) => t.player === row.profile.id)),
+    }));
   }
 
   /** Reads one board's players in order and gives them their places. */
   private async readRanking(backend: OnlineBackend, kind: BoardKind): Promise<BoardRow[]> {
     const meId = backend.user()?.id ?? null;
-    if (kind === 'climbers') {
-      const changes = await backend.ratingChangesSince(climbWindowStart(new Date()), CLIMB_ROWS_LIMIT);
-      const climbs = climbers(changes, BOARD_SIZE);
-      const profiles = await readProfiles(backend, climbs.map((c) => c.player));
-      // A climber whose account was deleted since has no profile; leave them out.
-      const shown = climbs.filter((c) => profiles.has(c.player));
-      const ranks = sharedRanks(shown.map((c) => c.gain));
-      return shown.map((climb, i) => ({
-        rank: ranks[i], profile: profiles.get(climb.player)!, me: climb.player === meId, climb, streak: 0,
+    if (kind === 'season' || kind === 'climbers') {
+      const now = new Date();
+      const gains = kind === 'season'
+        ? await backend.ratingGains(seasonOf(now).start, seasonOf(now).end, SEASON_MIN_MATCHES, BOARD_SIZE)
+        // "This week" lists only players who gained.
+        : (await backend.ratingGains(climbWindowStart(now), now, 1, BOARD_SIZE)).filter((g) => g.gain > 0);
+      const profiles = await readProfiles(backend, gains.map((g) => g.player));
+      // A player whose account was deleted since has no profile; leave them out.
+      return gains.filter((g) => profiles.has(g.player)).map((gain) => ({
+        rank: gain.place, profile: profiles.get(gain.player)!, me: gain.player === meId, gain, streak: 0, trophy: null,
       }));
     }
     if (kind === 'streaks') {
@@ -135,25 +144,38 @@ export class LeaderboardsPage {
       const shown = top.filter((s) => profiles.has(s.player_id));
       const ranks = sharedRanks(shown.map((s) => s.current_streak));
       return shown.map((stats, i) => ({
-        rank: ranks[i], profile: profiles.get(stats.player_id)!, me: stats.player_id === meId, stats, streak: stats.current_streak,
+        rank: ranks[i], profile: profiles.get(stats.player_id)!, me: stats.player_id === meId, stats, streak: stats.current_streak, trophy: null,
       }));
     }
     const top = await backend.leaderboard(BOARD_SIZE, kind);
     const ranks = sharedRanks(top.map((p) => boardScore(kind, p)));
-    return top.map((profile, i) => ({ rank: ranks[i], profile, me: profile.id === meId, streak: 0 }));
+    return top.map((profile, i) => ({ rank: ranks[i], profile, me: profile.id === meId, streak: 0, trophy: null }));
   }
 
-  /** The signed-in player's place on the rating board and their streaks, or null when signed out. */
+  /** The signed-in player's place on the rating board, season, streaks and trophies, or null when signed out. */
   private async readStanding(backend: OnlineBackend): Promise<Standing | null> {
     const me = backend.user();
     if (!me) return null;
-    const [[profile], stats] = await Promise.all([backend.profiles([me.id]), readStats(backend, [me.id])]);
+    const season = seasonOf(new Date());
+    const [[profile], stats, gains, trophies] = await Promise.all([
+      backend.profiles([me.id]),
+      readStats(backend, [me.id]),
+      backend.ratingGains(season.start, season.end, 1, SEASON_STANDING_SIZE),
+      backend.seasonTrophies([me.id]),
+    ]);
     if (!profile) return null;
     const [above, listed] = await Promise.all([
       isListed(profile) ? backend.playersRatedAbove(profile.rating) : Promise.resolve(0),
       backend.playersRatedAbove(-1),
     ]);
-    return { profile, rank: isListed(profile) ? above + 1 : null, listed, stats: stats.get(me.id) ?? null };
+    return {
+      profile,
+      rank: isListed(profile) ? above + 1 : null,
+      listed,
+      stats: stats.get(me.id) ?? null,
+      season: seasonStanding(gains, me.id),
+      trophies,
+    };
   }
 }
 
