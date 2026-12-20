@@ -1,4 +1,5 @@
-# Runs on every pull request (and on demand): the full test suite, then the
+# Runs on every pull request (and on demand): the linter and the comment
+# check, the full test suite with coverage floors (see vite.config.ts), then the
 # online tests against a real local Supabase stack (database, auth, its email
 # inbox, realtime and the game server function), then the browser end-to-end
 # tests (a ranked match between two browsers, a password reset, Google
@@ -25,7 +26,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run lint
+      - run: npm run test:coverage
       - run: npm run build:functions
       - name: Start local Supabase
         run: npx supabase start -x vector,imgproxy,logflare,supavisor,storage-api,studio,postgres-meta
