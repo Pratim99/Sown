@@ -9,7 +9,7 @@
  * player switched to another board are dropped.
  *
  * The season and "This week" boards are counted by the database
- * (rating_gains; see supabase/migrations/20261218020000_seasons.sql).
+ * (rating_gains; see supabase/migrations/20261218040000_seasons.sql).
  */
 import { loadBackend, type OnlineBackend } from '../../online/backend';
 import type { OnlineConfig } from '../../online/config';

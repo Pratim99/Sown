@@ -4,7 +4,7 @@
  * never resets. The top TROPHY_PLACES of each finished season keep a trophy.
  *
  * The database does the counting (rating_gains and season_trophies in
- * supabase/migrations/20261218020000_seasons.sql) and repeats the two
+ * supabase/migrations/20261218040000_seasons.sql) and repeats the two
  * thresholds below; keep both in step. This module only works out dates
  * and labels.
  */
