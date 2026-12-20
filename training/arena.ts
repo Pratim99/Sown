@@ -146,7 +146,7 @@ function workerMain(): void {
 /** Runs `tasks` across a pool of worker threads and returns the results in index order. */
 async function runPool(job: Job, tasks: GameTask[], onResult?: (r: GameResult, done: number) => void): Promise<GameResult[]> {
   const threads = Math.min(availableParallelism(), tasks.length);
-  const results: GameResult[] = new Array(tasks.length);
+  const results: GameResult[] = Array.from({ length: tasks.length });
   let next = 0;
   let done = 0;
   const self = fileURLToPath(import.meta.url);

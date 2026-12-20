@@ -52,6 +52,7 @@ function mountTabs(game: GameController, rewards: Rewards, config: OnlineConfig)
     play: byId('play-view'),
     leaderboards: byId('leaderboards-view'),
     rewards: byId('rewards-view'),
+    /** Loads the Leaderboards page the first time its tab opens, then refreshes it. */
     async onLeaderboardsOpen(host) {
       if (!leaderboards) {
         const { LeaderboardsPage } = await import('./ui/leaderboards/LeaderboardsPage');
@@ -59,6 +60,7 @@ function mountTabs(game: GameController, rewards: Rewards, config: OnlineConfig)
       }
       await leaderboards.open();
     },
+    /** Loads the Rewards page the first time its tab opens, then refreshes it. */
     async onRewardsOpen(host) {
       if (!rewardsPage) {
         const { RewardsPage } = await import('./ui/cosmetics/RewardsPage');
