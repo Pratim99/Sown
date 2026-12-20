@@ -14,6 +14,9 @@ import { nativeIdToken, nativeSignOut, type NativeProvider } from './nativeSignI
 import type { GameMode, OnlineMatch } from './match';
 import type { SeekStatus } from './matchmaking';
 import type { GameErrorCode, GameRequest, GameResponse, OnlineGame, Profile } from './protocol';
+import type { PlayerStats, RatingChange } from './leaderboards';
+import { emptyStats, type CosmeticKind, type RewardStats, type StatKey } from '../cosmetics/catalog';
+import type { AiLevel } from '../ai/client';
 import { LEADERBOARD_MIN_MATCHES } from './rating';
 
 /** The reply to a matchmaking request: the game once paired, or the search's status (null: not searching). */
@@ -151,10 +154,43 @@ export interface OnlineBackend {
   profiles(ids: string[]): Promise<Profile[]>;
   /** Changes the signed-in player's username. */
   rename(username: string): Promise<void>;
-  /** The highest-rated players who have finished at least one game. */
-  leaderboard(limit: number): Promise<Profile[]>;
-  /** The signed-in player's unfinished games, most recently active first. */
+  /**
+   * The top players with at least LEADERBOARD_MIN_MATCHES rated matches,
+   * ordered by rating (default) or by matches won.
+   */
+  leaderboard(limit: number, order?: LeaderboardOrder): Promise<Profile[]>;
+  /**
+   * How many listed players (at least LEADERBOARD_MIN_MATCHES rated matches)
+   * are rated strictly higher than `rating`; a player's rank is this plus one.
+   */
+  playersRatedAbove(rating: number): Promise<number>;
+  /** Every rating change recorded since `since`, newest first, at most `limit` of them. */
+  ratingChangesSince(since: Date, limit: number): Promise<RatingChange[]>;
+  /** Stats (win streaks) of the given players; players with no rated match yet have no row. */
+  playerStats(ids: string[]): Promise<PlayerStats[]>;
+  /** The longest current ranked win streaks, longest first (players on a streak only). */
+  topStreaks(limit: number): Promise<PlayerStats[]>;
+  /**
+   * The signed-in player's unfinished games, most recently active first,
+   * including rematch offers made to them.
+   */
   myOpenGames(limit: number): Promise<OnlineGame[]>;
+  /** The signed-in player's finished games, most recently ended first. */
+  myFinishedGames(limit: number): Promise<OnlineGame[]>;
+  /** The games of ranked match `matchId` played so far, in order. */
+  matchGames(matchId: string): Promise<OnlineGame[]>;
+  /** Loads ranked matches by id (unknown ids are skipped). */
+  getMatches(ids: string[]): Promise<OnlineMatch[]>;
+  /** The signed-in player's reward counters and unlocked items (see supabase/migrations/*_cosmetics.sql). */
+  myRewards(): Promise<RewardsSnapshot>;
+  /** Reports a finished game against the computer; resolves to the ids of items it unlocked. */
+  recordBotGame(level: AiLevel, won: boolean): Promise<string[]>;
+  /** Adds progress made as a guest on this device (once per account); resolves to the ids of items it unlocked. */
+  mergeGuestProgress(progress: GuestProgress): Promise<string[]>;
+  /** Shows an owned item as the signed-in player's flair or title, or clears the slot with null. */
+  equip(kind: CosmeticKind, itemId: string | null): Promise<void>;
+  /** Marks every unlock of the signed-in player as seen, after the browser has shown them. */
+  markRewardsSeen(): Promise<void>;
   /** Loads one game, or null. */
   getGame(id: string): Promise<OnlineGame | null>;
   /** Loads one ranked match (score, players, result), or null. */
@@ -201,6 +237,27 @@ const AUTH_MESSAGES: Record<string, string> = {
   weak_password: 'That password is too weak. Please use at least 8 characters.',
 };
 
+/** A player's reward counters and unlocked items, as read from the database. */
+export interface RewardsSnapshot {
+  stats: RewardStats;
+  /** Unlocked item ids, each with whether its "Unlocked!" card has been shown. */
+  unlocks: Map<string, { seen: boolean }>;
+}
+
+/** Computer games finished as a guest on this device (see cosmetics/guestProgress). */
+export interface GuestProgress {
+  games: number;
+  easy: number;
+  medium: number;
+  hard: number;
+}
+
+/** The player_stats columns the reward milestones read (STATS_COLUMNS are the leaderboard's). */
+const REWARD_STAT_COLUMNS: readonly StatKey[] = Object.keys(emptyStats()) as StatKey[];
+
+/** The orders the leaderboard can be read in. */
+export type LeaderboardOrder = 'rating' | 'wins';
+
 /** Turns a Supabase auth error into an OnlineError with a friendly message. */
 export function authError(err: { message: string; code?: string } | null): void {
   if (!err) return;
@@ -215,7 +272,24 @@ function readError(err: { message: string } | null): void {
   if (err) throw new OnlineError('network', `Could not reach the server (${err.message}).`);
 }
 
-/** Creates the Supabase-backed OnlineBackend (loads supabase-js on first use). */
+/** The one backend of this page, once loadBackend has been called. */
+let shared: Promise<OnlineBackend> | null = null;
+
+/**
+ * The page's OnlineBackend, created on first call and shared after that.
+ * Online play and the Leaderboards tab both use it, so the page holds one
+ * Supabase client (two would fight over the saved session). A failed load
+ * is forgotten, so the next call tries again.
+ */
+export function loadBackend(config: OnlineConfig): Promise<OnlineBackend> {
+  shared ??= createSupabaseBackend(config).catch((err: unknown) => {
+    shared = null;
+    throw err;
+  });
+  return shared;
+}
+
+/** Creates the Supabase-backed OnlineBackend (loads supabase-js on first use). Prefer loadBackend. */
 export async function createSupabaseBackend(config: OnlineConfig): Promise<OnlineBackend> {
   // Read the email-link result before supabase-js consumes the address.
   const redirect = typeof location === 'undefined' ? null : readAuthRedirect(location.href);
@@ -233,7 +307,10 @@ export async function createSupabaseBackend(config: OnlineConfig): Promise<Onlin
  * invite code (the database refuses `select *` on games from browsers).
  */
 const GAME_COLUMNS = 'id, status, dark, light, created_by, moves, move_count, to_move, turn_started_at, mode, clock_ms, increment_ms, '
-  + 'match_id, match_game, next_game, result, rating_delta, created_at, updated_at';
+  + 'match_id, match_game, next_game, rematch_of, rematch_game, invited, result, rating_delta, created_at, updated_at';
+
+/** The player_stats columns the browser reads. */
+const STATS_COLUMNS = 'player_id, current_streak, best_streak';
 
 /** OnlineBackend over a Supabase project (auth, PostgREST, Edge Function, Realtime). */
 class SupabaseBackend implements OnlineBackend {
@@ -435,20 +512,115 @@ class SupabaseBackend implements OnlineBackend {
     readError(error);
   }
 
-  /** Reads the top of the leaderboard: players with at least LEADERBOARD_MIN_MATCHES rated matches. */
-  async leaderboard(limit: number): Promise<Profile[]> {
+  /**
+   * Reads the top of the leaderboard: players with at least
+   * LEADERBOARD_MIN_MATCHES rated matches, by rating or by wins. Ties are
+   * broken by the other measure, then by name, so the order is stable.
+   */
+  async leaderboard(limit: number, order: LeaderboardOrder = 'rating'): Promise<Profile[]> {
+    const other = order === 'rating' ? 'wins' : 'rating';
     const { data, error } = await this.client.from('profiles').select('*')
-      .gte('games_played', LEADERBOARD_MIN_MATCHES).order('rating', { ascending: false }).limit(limit);
+      .gte('games_played', LEADERBOARD_MIN_MATCHES)
+      .order(order, { ascending: false }).order(other, { ascending: false }).order('username')
+      .limit(limit);
     readError(error);
     return (data ?? []) as Profile[];
   }
 
-  /** Reads the caller's waiting and active games. */
+  /** Counts listed players rated above `rating` (a count-only request; no rows are sent). */
+  async playersRatedAbove(rating: number): Promise<number> {
+    const { count, error } = await this.client.from('profiles').select('id', { count: 'exact', head: true })
+      .gte('games_played', LEADERBOARD_MIN_MATCHES).gt('rating', rating);
+    readError(error);
+    return count ?? 0;
+  }
+
+  /** Reads rating_history rows newer than `since` (the table is public; see the rating overhaul migration). */
+  async ratingChangesSince(since: Date, limit: number): Promise<RatingChange[]> {
+    const { data, error } = await this.client.from('rating_history')
+      .select('player, rating_before, rating_after, created_at')
+      .gte('created_at', since.toISOString()).order('created_at', { ascending: false }).limit(limit);
+    readError(error);
+    return (data ?? []) as RatingChange[];
+  }
+
+  /** Reads player_stats rows by player id (public; see the player stats migration). */
+  async playerStats(ids: string[]): Promise<PlayerStats[]> {
+    if (ids.length === 0) return [];
+    const { data, error } = await this.client.from('player_stats').select(STATS_COLUMNS).in('player_id', ids);
+    readError(error);
+    return (data ?? []) as PlayerStats[];
+  }
+
+  /** Reads the longest current streaks; ties go to the longer best streak. */
+  async topStreaks(limit: number): Promise<PlayerStats[]> {
+    const { data, error } = await this.client.from('player_stats').select(STATS_COLUMNS).gt('current_streak', 0)
+      .order('current_streak', { ascending: false }).order('best_streak', { ascending: false }).limit(limit);
+    readError(error);
+    return (data ?? []) as PlayerStats[];
+  }
+
+  /** Reads the caller's stats row (absent until their first counted game) and unlocks. */
+  async myRewards(): Promise<RewardsSnapshot> {
+    const me = this.requireUser();
+    const [stats, unlocks] = await Promise.all([
+      this.client.from('player_stats').select(REWARD_STAT_COLUMNS.join(', ')).eq('player_id', me).maybeSingle(),
+      this.client.from('cosmetic_unlocks').select('item, seen').eq('player', me),
+    ]);
+    readError(stats.error);
+    readError(unlocks.error);
+    const row = (stats.data ?? {}) as unknown as Partial<RewardStats>;
+    return {
+      stats: { ...emptyStats(), ...row },
+      unlocks: new Map(((unlocks.data ?? []) as { item: string; seen: boolean }[]).map((u) => [u.item, { seen: u.seen }])),
+    };
+  }
+
+  /** Calls record_bot_game (rate-limited by the database). */
+  async recordBotGame(level: AiLevel, won: boolean): Promise<string[]> {
+    this.requireUser();
+    const { data, error } = await this.client.rpc('record_bot_game', { p_level: level, p_won: won });
+    readError(error);
+    return (data ?? []) as string[];
+  }
+
+  /** Calls merge_guest_progress (the database allows it once per account). */
+  async mergeGuestProgress(progress: GuestProgress): Promise<string[]> {
+    this.requireUser();
+    const { data, error } = await this.client.rpc('merge_guest_progress', {
+      p_games: progress.games, p_easy: progress.easy, p_medium: progress.medium, p_hard: progress.hard,
+    });
+    readError(error);
+    return (data ?? []) as string[];
+  }
+
+  /** Calls equip_cosmetic, which refuses items the player does not own. */
+  async equip(kind: CosmeticKind, itemId: string | null): Promise<void> {
+    this.requireUser();
+    const { error } = await this.client.rpc('equip_cosmetic', { p_kind: kind, p_item: itemId });
+    if (error?.message.includes('not unlocked')) throw new OnlineError('forbidden', 'You have not unlocked that yet.');
+    readError(error);
+  }
+
+  /** Calls mark_cosmetics_seen. */
+  async markRewardsSeen(): Promise<void> {
+    this.requireUser();
+    const { error } = await this.client.rpc('mark_cosmetics_seen');
+    readError(error);
+  }
+
+  /** The signed-in player's id; throws an 'auth' OnlineError when nobody is signed in. */
+  private requireUser(): string {
+    if (!this.current) throw new OnlineError('auth', 'Please sign in first.');
+    return this.current.id;
+  }
+
+  /** Reads the caller's waiting and active games, and rematches offered to them. */
   async myOpenGames(limit: number): Promise<OnlineGame[]> {
     if (!this.current) return [];
     const me = this.current.id;
     const { data, error } = await this.client.from('games').select(GAME_COLUMNS)
-      .or(`dark.eq.${me},light.eq.${me}`).in('status', ['waiting', 'active'])
+      .or(`dark.eq.${me},light.eq.${me},invited.eq.${me}`).in('status', ['waiting', 'active'])
       .order('updated_at', { ascending: false }).limit(limit);
     readError(error);
     return Promise.all(((data ?? []) as unknown as OnlineGame[]).map((g) => this.withCode(g)));
@@ -459,6 +631,33 @@ class SupabaseBackend implements OnlineBackend {
     const { data, error } = await this.client.from('games').select(GAME_COLUMNS).eq('id', id).maybeSingle();
     readError(error);
     return data ? this.withCode(data as unknown as OnlineGame) : null;
+  }
+
+  /** Reads the caller's finished games. */
+  async myFinishedGames(limit: number): Promise<OnlineGame[]> {
+    if (!this.current) return [];
+    const me = this.current.id;
+    const { data, error } = await this.client.from('games').select(GAME_COLUMNS)
+      .or(`dark.eq.${me},light.eq.${me}`).eq('status', 'finished')
+      .order('updated_at', { ascending: false }).limit(limit);
+    readError(error);
+    return ((data ?? []) as unknown as OnlineGame[]).map((g) => ({ ...g, code: '' }));
+  }
+
+  /** Reads the games of a ranked match in order. */
+  async matchGames(matchId: string): Promise<OnlineGame[]> {
+    const { data, error } = await this.client.from('games').select(GAME_COLUMNS)
+      .eq('match_id', matchId).order('match_game', { ascending: true });
+    readError(error);
+    return ((data ?? []) as unknown as OnlineGame[]).map((g) => ({ ...g, code: '' }));
+  }
+
+  /** Reads ranked matches by id. */
+  async getMatches(ids: string[]): Promise<OnlineMatch[]> {
+    if (ids.length === 0) return [];
+    const { data, error } = await this.client.from('matches').select('*').in('id', ids);
+    readError(error);
+    return (data ?? []) as OnlineMatch[];
   }
 
   /** Reads one match. */

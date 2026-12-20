@@ -132,6 +132,15 @@ game's first name, Five Wells; the rules are the same).
   - **Casual game · 15+10 · unrated**: a single game that doesn't touch ratings.
 - Moves appear on both screens live. Games are saved on the server, so you can close the
   tab, reload, or switch devices: the lobby lists your unfinished games under *Your games*.
+- **Rematch.** After a casual game, or once a ranked match is over, **Rematch** offers your
+  opponent another one of the same kind with colours swapped. Their card shows the offer
+  live (and their lobby lists it): **Accept** starts it on both screens, **Decline** turns
+  it down, and you can **Withdraw** it until then. If you both press Rematch, the second
+  press accepts the first. A ranked rematch is a new best-of-5 match.
+- **Recent games.** The lobby lists your last finished casual games and ranked matches
+  (opponent, result, score and rating change). **Review** opens one; under any finished
+  game, ⏮ ◀ ▶ ⏭ step through its moves, and the game numbers switch between the games
+  of a ranked match.
 - **Resign** (in a ranked match, **Resign game**) ends the game as a loss. In a ranked
   match, **Concede match** ends the whole match as a loss, so nobody has to sit out the
   remaining games. Both ask for a second click to confirm. **Lobby** leaves the screen
@@ -206,6 +215,7 @@ sown/
 │   │   ├── timeout.ts      Ending a game whose clock ran out
 │   │   ├── matchmaking.ts  Find opponent: join / check in / pair / cancel, abuse guards (QueueStore interface)
 │   │   ├── abandon.ts      Leaving a game: activity reports, and ending a game whose mover left
+│   │   ├── rematch.ts      Rematches: offer (colours swapped), accept, both asking at once
 │   │   ├── handler.ts      HTTP layer: CORS, sign-in check, request parsing, rate limits, error codes
 │   │   ├── rateLimit.ts    Per-account request limits (general, new games, join attempts)
 │   │   ├── supabaseStore.ts  GameStore over the Supabase database
@@ -256,6 +266,7 @@ sown/
 │   │   │   ├── OnlineCoordinator.ts  Sign-in, lobby, live game, ordered move sending
 │   │   │   ├── Matchmaker.ts   Find opponent in the browser: check-ins, queue channel, timer, cancel
 │   │   │   ├── ActivityWatcher.ts  Notices mouse, touch and keys; reports activity in the game on screen
+│   │   │   ├── history.ts  Recent games list and the rematch line under a finished game (pure)
 │   │   │   └── OnlineView.ts   Sign-in form, lobby, game card, leaderboard (DOM only)
 │   │   └── board/          The board, in two interchangeable renderers
 │   │       ├── types.ts        BoardRenderer interface, OverlaySpec, handler types
@@ -292,6 +303,8 @@ sown/
     │   ├── service.test.ts     Server rules, HTTP handler and rate limits with in-memory fakes
     │   ├── match.test.ts       Best-of-5 scoring, colours and when a match is decided
     │   ├── rankedMatch.test.ts  Ranked matches on the server: next games, sweeps, game 5, conceding
+    │   ├── rematch.test.ts      Rematches: offer, accept, decline, withdraw, both asking, ranked
+    │   ├── history.test.ts      Recent games list and rematch states
     │   ├── turnClock.test.ts   Chess clocks: charging, increments, late moves, timeout claims
     │   ├── turnstile.test.ts   The human check: tokens, single use, expiry, script loading
     │   ├── passwordReset.test.ts  Reading email-link results, friendly auth error messages
@@ -545,6 +558,20 @@ stored activity, refuses while the player is still there, and otherwise ends the
 the reason `abandon`. In a ranked match it passes the leaver as the player conceding the
 match, so `commit_game_change` ends and rates the whole match in the same transaction.
 Browsers cannot read or write `game_activity`.
+
+**Rematches.** A rematch offer is a waiting game with no invite code that only its `invited`
+player may join. `offer_rematch` creates it and sets the finished game's `rematch_game` in one
+transaction; that update is broadcast on the finished game's channel, which both players'
+screens are still following, and `isNewer` treats it as a new snapshot. A finished game gets
+at most one rematch, so if both players ask at once the second request accepts the first
+(`server/game/rematch.ts`). Accepting joins the game through `start_game`, so a ranked
+rematch starts a new match; declining or withdrawing cancels it. The finished game's card
+follows the offer live and takes the player who offered it into the game once it starts.
+
+**Reviewing finished games.** The lobby reads the player's finished games and groups them
+into casual games and whole matches (`src/ui/online/history.ts`). Stepping through a finished
+game only changes which prefix of its moves the board is given (`showOnlineGame`): stepping
+forward animates the next move, stepping back reloads the position.
 
 **Matchmaking.** A player who presses *Find opponent* gets a row in the `match_queue` table
 (one row per account, so one place each): game type, rating when they started, when they

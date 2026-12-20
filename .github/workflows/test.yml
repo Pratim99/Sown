@@ -62,3 +62,4 @@ jobs:
           npm run test:e2e
           npm run test:e2e:matchmaking
           npm run test:e2e:abandon
+          npm run test:e2e:rematch

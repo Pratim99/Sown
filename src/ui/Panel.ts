@@ -19,6 +19,7 @@ import type { AiLevel } from '../ai/client';
 import { GAME_TAGLINE } from '../brand';
 import { animateEl } from './board/motion';
 import { createWordmark } from './Wordmark';
+import { flairBadge } from './cosmetics/badges';
 import { clearChildren, htmlEl, svgEl } from './dom';
 import { stepText, turnCounter } from './notation';
 import type { OnlineSeat } from './online/OnlineCoordinator';
@@ -111,6 +112,8 @@ export class Panel {
   private readonly localButtons: HTMLElement;
   /** Header button showing who is signed in ("Sign in to play online" when nobody is); null without online play. */
   private readonly accountBtn: HTMLButtonElement | null;
+  /** Empty slot in the top bar, between the wordmark and the account button, for the page tabs (see TabBar). */
+  readonly navSlot: HTMLElement;
   /** Empty container the online coordinator fills with its card (hidden outside online mode). */
   readonly onlineHost: HTMLElement;
   /** Empty container the online coordinator fills with the leaderboard (hidden outside online mode). */
@@ -121,6 +124,10 @@ export class Panel {
   private readonly levelSelect: HTMLSelectElement;
   private readonly logList: HTMLOListElement;
   private settings: Settings | null = null;
+  /** The account shown on the header button (kept so a flair change can redraw it). */
+  private account: { name: string | null; rating?: string } = { name: null };
+  /** The signed-in player's equipped flair (an item id), drawn beside their name in the header. */
+  private accountFlair: string | null = null;
   private lastLog: PanelModel['log'] | null = null;
 
   /**
@@ -134,11 +141,18 @@ export class Panel {
     this.accountBtn = onlineAvailable ? htmlEl('button', { type: 'button', class: 'btn-ghost' }) : null;
     this.accountBtn?.addEventListener('click', () => this.handlers.onAccount());
     this.setAccount(null);
+    // On phones the tabs drop to their own full-width row under the wordmark and account button.
+    this.navSlot = htmlEl('div', {
+      class: 'flex min-w-0 flex-1 justify-center empty:hidden max-sm:order-last max-sm:flex-none max-sm:basis-full '
+        + 'max-sm:[&>.seg]:w-full max-sm:[&>.seg>button]:flex-1',
+    });
     header.append(
       htmlEl('div', { class: 'flex min-w-0 items-center gap-4' }, [
         htmlEl('h1', { class: 'm-0 flex' }, [createWordmark()]),
-        htmlEl('p', { class: 'hidden truncate border-l border-line pl-4 text-sm text-ink-faint sm:block' }, [GAME_TAGLINE]),
+        // The tagline needs room beside the three page tabs, so it shows on wide screens only.
+        htmlEl('p', { class: 'hidden truncate border-l border-line pl-4 text-sm text-ink-faint lg:block' }, [GAME_TAGLINE]),
       ]),
+      this.navSlot,
       ...(this.accountBtn ? [this.accountBtn] : []),
     );
 
@@ -341,20 +355,33 @@ export class Panel {
    * when known), or an invitation to sign in when `name` is null.
    */
   setAccount(name: string | null, rating?: string): void {
+    this.account = { name, rating };
     const btn = this.accountBtn;
     if (!btn) return;
     clearChildren(btn);
     btn.append(icon(ICON_USER));
     if (name === null) {
-      btn.append('Sign in to play online');
+      // Phones show the short label so the top bar fits beside the page tabs.
+      btn.append(htmlEl('span', { class: 'max-sm:hidden' }, ['Sign in to play online']), htmlEl('span', { class: 'sm:hidden' }, ['Sign in']));
       btn.title = 'Create an account or sign in to play people online and join the leaderboard';
+      btn.setAttribute('aria-label', 'Sign in to play online');
     } else {
+      btn.removeAttribute('aria-label');
       btn.append(htmlEl('span', { class: 'text-ink' }, [name]));
+      const flair = flairBadge(this.accountFlair, 15);
+      if (flair) btn.append(flair);
       if (rating !== undefined) {
         btn.append(htmlEl('span', { class: 'rounded-full bg-gold/15 px-1.5 text-xs font-medium tabular-nums text-gold' }, [rating]));
       }
       btn.title = 'Your online lobby, games and leaderboard';
     }
+  }
+
+  /** Shows `itemId` as the flair beside the signed-in name in the header (null for none). */
+  setAccountFlair(itemId: string | null): void {
+    if (itemId === this.accountFlair) return;
+    this.accountFlair = itemId;
+    this.setAccount(this.account.name, this.account.rating);
   }
 
   /** The small label on a player's card: "You", "Computer", the online opponent's name, or nothing. */

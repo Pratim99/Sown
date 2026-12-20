@@ -103,6 +103,14 @@ describe.skipIf(!url || !anonKey || !serviceKey)('ranked matches on Supabase', (
     const [pb] = await bob.profiles([bobId]);
     expect(pa).toMatchObject({ rating: 1220, games_played: 1, wins: 1 });
     expect(pb).toMatchObject({ rating: 1180, games_played: 1, losses: 1 });
+
+    // The win starts Alice's streak; Bob's loss leaves him on none. Anyone may read streaks.
+    const stats = await bob.playerStats([aliceId, bobId]);
+    expect(stats).toEqual(expect.arrayContaining([
+      { player_id: aliceId, current_streak: 1, best_streak: 1 },
+      { player_id: bobId, current_streak: 0, best_streak: 0 },
+    ]));
+    expect((await bob.topStreaks(1000)).map((s) => s.player_id)).toContain(aliceId);
     expect(await alice.myOpenGames(10)).toEqual([]);
   }, 60_000);
 
@@ -144,6 +152,10 @@ describe.skipIf(!url || !anonKey || !serviceKey)('ranked matches on Supabase', (
     expect((await raw.from('rating_history').select('id').eq('player', erin.user()!.id)).data).toEqual([]);
     const [e] = await erin.profiles([erin.user()!.id]);
     expect(e.rating).toBe(1200);
+    // Streaks are written only by rate_match.
+    expect((await raw.rpc('record_match_result', { p_player: erin.user()!.id, p_won: true })).error).not.toBeNull();
+    await raw.from('player_stats').insert({ player_id: erin.user()!.id, current_streak: 99, best_streak: 99 });
+    expect(await erin.playerStats([erin.user()!.id])).toEqual([]);
   }, 30_000);
 
   it('rates by margin with each player\'s own K-factor, records history, and keeps the floor', async () => {
@@ -183,6 +195,13 @@ describe.skipIf(!url || !anonKey || !serviceKey)('ranked matches on Supabase', (
       { player: ginaId, opponent: hugoId, rating_before: 1350, rating_after: 1350 + expected[0] },
       { player: hugoId, opponent: ginaId, rating_before: 1200, rating_after: 1200 + expected[1] },
     ]));
+
+    // The Leaderboards tab's reads: recent rating changes, the wins board, and
+    // a rank count that includes Gina (listed: 13 rated matches) when counting from just below her rating.
+    const recent = await gina.ratingChangesSince(new Date(Date.now() - 3_600_000), 1000);
+    expect(recent.map((r) => r.player)).toEqual(expect.arrayContaining([ginaId, hugoId]));
+    expect((await gina.leaderboard(1000, 'wins')).map((p) => p.id)).toContain(ginaId);
+    expect(await gina.playersRatedAbove(g.rating - 1)).toBeGreaterThanOrEqual(1);
 
     // A player near the floor who is swept stops at it.
     const ivy = await newPlayer('ivy');

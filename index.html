@@ -16,7 +16,7 @@
   </head>
   <body>
     <header id="topbar" class="topbar"></header>
-    <main class="flex min-h-[calc(100vh-56px)] flex-col items-center gap-[clamp(16px,2.5vw,40px)] px-[clamp(12px,2vw,32px)] py-[clamp(12px,2vh,24px)] min-[861px]:flex-row min-[861px]:items-start">
+    <main id="play-view" class="flex min-h-[calc(100vh-56px)] flex-col items-center gap-[clamp(16px,2.5vw,40px)] px-[clamp(12px,2vw,32px)] py-[clamp(12px,2vh,24px)] min-[861px]:flex-row min-[861px]:items-start">
       <div class="flex w-full min-w-0 justify-center min-[861px]:flex-1">
         <div class="board-wrap">
           <div id="board" class="relative aspect-square w-full"></div>
@@ -27,6 +27,8 @@
         <div id="panel" class="flex flex-col gap-3"></div>
       </aside>
     </main>
+    <main id="leaderboards-view" class="px-[clamp(12px,2vw,32px)] py-[clamp(12px,2vh,24px)]" hidden></main>
+    <main id="rewards-view" class="px-[clamp(12px,2vw,32px)] py-[clamp(12px,2vh,24px)]" hidden></main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

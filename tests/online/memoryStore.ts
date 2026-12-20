@@ -9,7 +9,7 @@ import type { Move, Player } from '../../src/core';
 import type { OnlineMatch } from '../../src/online/match';
 import type { OnlineGame, OnlineResult } from '../../src/online/protocol';
 import type { MatchUpdate } from '../../server/game/match';
-import type { Clock, GameStore, NewGame } from '../../server/game/service';
+import type { Clock, GameStore, NewGame, RematchOffer } from '../../server/game/service';
 
 /** A GameStore over Maps, with the rows exposed for assertions. */
 export class MemoryStore implements GameStore {
@@ -36,11 +36,13 @@ export class MemoryStore implements GameStore {
 
   /** Stores a new game row built from `fields` and returns it (not a copy). Also used by MemoryQueue to create paired games. */
   addGame(fields: Omit<OnlineGame, 'id' | 'moves' | 'move_count' | 'to_move' | 'turn_started_at' | 'result'
-    | 'rating_delta' | 'match_id' | 'match_game' | 'next_game' | 'created_at' | 'updated_at'> & Partial<OnlineGame>): OnlineGame {
+    | 'rating_delta' | 'match_id' | 'match_game' | 'next_game' | 'rematch_of' | 'rematch_game' | 'invited' | 'created_at' | 'updated_at'>
+    & Partial<OnlineGame>): OnlineGame {
     const now = this.stamp();
     const row: OnlineGame = {
       id: `g${this.nextId++}`, moves: [], move_count: 0, to_move: 0, turn_started_at: now,
       result: null, rating_delta: null, match_id: null, match_game: null, next_game: null,
+      rematch_of: null, rematch_game: null, invited: null,
       created_at: now, updated_at: now, ...fields,
     };
     this.games.set(row.id, row);
@@ -145,7 +147,16 @@ export class MemoryStore implements GameStore {
     return this.activity.get(`${gameId}/${userId}`) ?? null;
   }
 
-  /** Aborts a waiting game. */
+  /** Creates a rematch offer and links the old game to it, or returns the old game's existing rematch. */
+  async offerRematch(oldId: string, offer: RematchOffer): Promise<OnlineGame> {
+    const old = this.games.get(oldId)!;
+    if (old.rematch_game) return structuredClone(this.games.get(old.rematch_game)!);
+    const game = this.addGame({ status: 'waiting', code: '', rematch_of: oldId, ...offer });
+    old.rematch_game = game.id;
+    return structuredClone(game);
+  }
+
+  /** Marks a waiting game as aborted. */
   async abort(id: string): Promise<OnlineGame | null> {
     const g = this.games.get(id);
     if (!g || g.status !== 'waiting') return null;

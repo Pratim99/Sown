@@ -96,6 +96,13 @@
     padding-top: env(safe-area-inset-top);
   }
 
+  /* Phones: the top bar grows to two rows so the page tabs get their own (see Panel's navSlot). */
+  @media (max-width: 639px) {
+    .topbar {
+      @apply h-auto flex-wrap gap-y-2 py-2;
+    }
+  }
+
   /*
    * Board column: the largest square that fits. On wide screens it fills the space left of the
    * panel (which sits against the right edge) up to the window height under the top bar; the
@@ -205,6 +212,19 @@
     background: var(--color-gold);
     border-color: var(--color-gold);
   }
+
+  /*
+   * Rank tiers (src/online/tiers.ts): each tier's badge tint, gem and progress-bar fill.
+   * Bronze, silver and gold are metals; lapis is the board's ring blue; master is the well crimson.
+   */
+  .tier-badge { background: color-mix(in srgb, var(--tier) 16%, transparent); color: var(--tier-text); }
+  .tier-gem { background: radial-gradient(circle at 35% 30%, #fff8 0, var(--tier) 55%); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4); }
+  .tier-bronze, .tier-fill-bronze { --tier: #b07a4a; --tier-text: #e0ae84; }
+  .tier-silver, .tier-fill-silver { --tier: #c9ccd3; --tier-text: #dfe2e8; }
+  .tier-gold, .tier-fill-gold { --tier: #e2b65a; --tier-text: #f5d58e; }
+  .tier-lapis, .tier-fill-lapis { --tier: #3a63e0; --tier-text: #9fb6ff; }
+  .tier-master, .tier-fill-master { --tier: #c8284f; --tier-text: #ff9db4; }
+  [class*="tier-fill-"] { background: var(--tier); }
 
   /* Thin scrollbars for scrolling lists inside cards. */
   .scroll-thin {
