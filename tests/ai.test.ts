@@ -156,3 +156,54 @@ describe('tactics', () => {
     expect(wellsOwned(s, 1)).toBe(4);
   });
 });
+
+describe('legality across the whole game', () => {
+  /**
+   * Seeded positions from every stage of a game: the opening, the middle,
+   * and the sow-only rounds after both supplies are empty.
+   */
+  function positionsAcrossGame(seed: number): GameState[] {
+    const rng = makeRng(seed);
+    const out: GameState[] = [];
+    let s = newGame();
+    while (!s.result) {
+      // Sample at the start of a turn (a place phase, or a sow-only turn).
+      if ((s.phase === 'place' || s.supply[s.toMove] === 0) && s.turnsPlayed % 9 === 0) out.push(s);
+      s = randomMove(s, rng);
+    }
+    return out;
+  }
+
+  it.each(LEVELS)('%s plans a legal whole turn at every stage, and no placement once the supply is empty', (level) => {
+    const positions = [...positionsAcrossGame(31), ...positionsAcrossGame(32)];
+    expect(positions.some((s) => s.supply[s.toMove] === 0)).toBe(true);
+    for (const s of positions) {
+      const plan = planTurn(s, level, { seed: 1, ...FAST });
+      let t = s;
+      if (s.phase === 'place') {
+        expect(plan.place).not.toBeNull();
+        expect(isLegal(t, plan.place!)).toBe(true);
+        t = applyMove(t, plan.place!);
+      } else {
+        expect(plan.place).toBeNull();
+      }
+      expect(isLegal(t, plan.sow)).toBe(true);
+    }
+  }, 30_000);
+
+  it.each(['easy', 'medium'] as AiLevel[])('%s plays the same turn for the same seed (reproducible bug reports)', (level) => {
+    const rng = makeRng(4);
+    let s = newGame();
+    for (let i = 0; i < 20; i++) s = randomMove(s, rng);
+    const a = planTurn(s, level, { seed: 99 });
+    const b = planTurn(s, level, { seed: 99 });
+    expect([b.place, b.sow]).toEqual([a.place, a.sow]);
+  });
+
+  it('refuses to plan a turn in a finished game', () => {
+    const over = applyMove(darkCanWin(), { kind: 'place', cell: 0 });
+    const won = applyMove(over, { kind: 'sow', from: 45, dir: [-1, 0] });
+    expect(won.result).not.toBeNull();
+    expect(() => planTurn(won, 'medium')).toThrow(/game is over/);
+  });
+});

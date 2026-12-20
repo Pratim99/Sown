@@ -87,7 +87,11 @@ export const OUTER_WELLS: readonly Cell[] = ['b7', 'g7', 'b2', 'g2'].map(parseCe
 /** The four inner wells in a pinwheel around the centre: e6, c5, f4, d3. */
 export const INNER_WELLS: readonly Cell[] = ['e6', 'c5', 'f4', 'd3'].map(parseCell);
 
-/** All 8 wells. No straight line passes through more than two of them. */
+/**
+ * All 8 wells. No row, column or diagonal (no line a sow can follow) passes
+ * through more than two of them. (Lines at other angles can: b7, c5 and d3
+ * lie on one line, but no sow travels along it.)
+ */
 export const WELLS: readonly Cell[] = [...OUTER_WELLS, ...INNER_WELLS];
 
 const wellSet = new Set<Cell>(WELLS);

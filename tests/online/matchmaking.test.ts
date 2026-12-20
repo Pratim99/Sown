@@ -218,6 +218,48 @@ describe('seek and unseek', () => {
   });
 });
 
+describe('seek races', () => {
+  it('hands over the game when another player pairs with us between our check-in and joining the queue', async () => {
+    const { store, queue, clock } = setup();
+    await seek(store, queue, 'alice', 'casual', Math.random, () => clock.t);
+    // Alice's next check-in finds nothing waiting, but Bob pairs with her just before she re-enters the queue.
+    const realEnter = queue.enter.bind(queue);
+    let raced = false;
+    queue.enter = async (userId, mode, staleAfterMs) => {
+      if (userId === 'alice' && !raced) {
+        raced = true;
+        await seek(store, queue, 'bob', 'casual', Math.random, () => clock.t);
+      }
+      return realEnter(userId, mode, staleAfterMs);
+    };
+    const outcome = gameOf(await seek(store, queue, 'alice', 'casual', Math.random, () => clock.t));
+    expect(outcome).toMatchObject({ status: 'active' });
+    expect([outcome.dark, outcome.light].sort()).toEqual(['alice', 'bob']);
+    // Exactly one game exists and Alice's queue entry was collected.
+    expect(store.games.size).toBe(1);
+    expect(queue.rows.has('alice')).toBe(false);
+  });
+
+  it('takes the game someone else made with us when our own pairing attempt loses a race', async () => {
+    const { store, queue, clock } = setup();
+    await seek(store, queue, 'alice', 'casual', Math.random, () => clock.t);
+    const realPair = queue.pair.bind(queue);
+    queue.pair = async (callerId, otherId, spec) => {
+      // While Bob tries to pair with Alice, Alice's own check-in pairs her with Bob first.
+      if (callerId === 'bob') {
+        expect(await realPair('alice', 'bob', { ...spec, callerSide: 0 })).not.toBeNull();
+        return null;
+      }
+      return realPair(callerId, otherId, spec);
+    };
+    const game = gameOf(await seek(store, queue, 'bob', 'casual', Math.random, () => clock.t));
+    expect(game).toMatchObject({ dark: 'alice', light: 'bob', status: 'active' });
+    // One game, and nobody is left in the queue thinking they are still searching.
+    expect(store.games.size).toBe(1);
+    expect(queue.rows.size).toBe(0);
+  });
+});
+
 describe('matchmaking requests through the handler', () => {
   /** A handler over one shared store, queue and rate limiter; `call` sends `body` as `user`. */
   function server() {

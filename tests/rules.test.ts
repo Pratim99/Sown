@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  CELL_COUNT, DIRECTIONS, FIELD_CELLS, RING_CELLS, WELLS,
+  CELL_COUNT, DIRECTIONS, FIELD_CELLS, INNER_WELLS, RING_CELLS, WELLS,
   applyMove, cellAt, cellName, cloneState, isLegal, isRing, legalMoves, legalPlacements, legalSows, newGame,
   ownerOf, parseCell, scoreFallback, squaresOwned, wellsOwned,
   type Direction, type GameState, type SowMove,
@@ -320,5 +320,143 @@ describe('applyMove', () => {
     expect(() => applyMove(p, { kind: 'place', cell: 150 })).toThrow(/Illegal move/);
     const s = makeState([['d4', 2, 0]], { phase: 'sow' });
     expect(isLegal(s, { kind: 'sow', from: 150, dir: [0, 1] })).toBe(false);
+  });
+});
+
+describe('the wells layout', () => {
+  it('has no sowing line (any of the 8 directions, across the whole board) through more than two wells', () => {
+    let most = 0;
+    // Every full row, column and diagonal: from each cell, walk to the line's first cell, then collect to its last.
+    for (let start = 0; start < CELL_COUNT; start++) {
+      for (const dir of DIRECTIONS) {
+        let r = Math.floor(start / 10);
+        let c = start % 10;
+        while (r - dir[0] >= 0 && r - dir[0] < 10 && c - dir[1] >= 0 && c - dir[1] < 10) {
+          r -= dir[0];
+          c -= dir[1];
+        }
+        const line: number[] = [];
+        for (; r >= 0 && r < 10 && c >= 0 && c < 10; r += dir[0], c += dir[1]) line.push(cellAt(r, c));
+        const wells = new Set(line.filter((cell) => WELLS.includes(cell)));
+        expect(wells.size, `line through ${start} heading ${dir}`).toBeLessThanOrEqual(2);
+        most = Math.max(most, wells.size);
+      }
+    }
+    // The outer wells do share lines (b7 and g7 sit on one row), so the walk really finds pairs.
+    expect(most).toBe(2);
+  });
+
+  it('keeps each inner pinwheel well off every sowing line through another well', () => {
+    for (const inner of INNER_WELLS) {
+      for (const other of WELLS) {
+        if (other === inner) continue;
+        const dr = Math.floor(other / 10) - Math.floor(inner / 10);
+        const dc = (other % 10) - (inner % 10);
+        expect(dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc), `${cellName(inner)} and ${cellName(other)}`).toBe(false);
+      }
+    }
+  });
+});
+
+describe('end of game precedence', () => {
+  it('a wells win on the very last turn beats the fallback count', () => {
+    // Light owns more squares, but Dark completes 5 wells with the 76th turn.
+    const s = makeState([
+      ['b7', 2, 0], ['g7', 2, 0], ['b2', 2, 0], ['g2', 2, 0], ['e5', 1, 0],
+      ['a1', 0, 1], ['b1', 0, 1], ['c1', 0, 1], ['d1', 0, 1], ['e1', 0, 1], ['f1', 0, 1],
+    ], { phase: 'sow', turnsPlayed: 75 });
+    expect(scoreFallback(applyMove(s, sow('e5', [0, 1])))).toEqual({ winner: 1, reason: 'squares' });
+    const t = applyMove(s, sow('e5', N));
+    expect(t.turnsPlayed).toBe(76);
+    expect(t.result).toEqual({ winner: 0, reason: 'wells' });
+  });
+
+  it('a player who already holds 5 wells must still finish a turn to win', () => {
+    // Dark owns 5 wells at the start of the turn but only wins once the sow ends it.
+    const s = makeState([['b7', 2, 0], ['g7', 2, 0], ['b2', 2, 0], ['g2', 2, 0], ['e6', 2, 0], ['a1', 1, 0]]);
+    expect(wellsOwned(s, 0)).toBe(5);
+    expect(s.result).toBeNull();
+    const placed = applyMove(s, { kind: 'place', cell: 0 });
+    expect(placed.result).toBeNull();
+    expect(applyMove(placed, sow('a1', E)).result).toEqual({ winner: 0, reason: 'wells' });
+  });
+});
+
+describe('rule variants', () => {
+  it('derive the supply, turn limit and wells target from the RuleConfig', () => {
+    const s = newGame({ beadsPerPlayer: 10, wellsToWin: 4, extraRounds: 3 });
+    expect(s.supply).toEqual([10, 10]);
+    expect(s.turnLimit).toBe(2 * 10 + 2 * 3);
+    expect(s.wellsToWin).toBe(4);
+    // Four outer wells are enough to win under this variant.
+    const t = makeState([['b7', 2, 0], ['g7', 2, 0], ['b2', 2, 0], ['g1', 1, 0]], { phase: 'sow', wellsToWin: 4 });
+    expect(applyMove(t, sow('g1', N)).result).toEqual({ winner: 0, reason: 'wells' });
+  });
+});
+
+describe('invariants over random play', () => {
+  /** Every sow from every cell in every direction, legal or not. */
+  function everySow(): SowMove[] {
+    const out: SowMove[] = [];
+    for (let from = 0; from < CELL_COUNT; from++) for (const dir of DIRECTIONS) out.push({ kind: 'sow', from, dir });
+    return out;
+  }
+  const ALL_SOWS = everySow();
+
+  it('legalMoves and isLegal agree exactly, so the server (isLegal) accepts every move the board offers (legalMoves)', () => {
+    const rng = makeRng(11);
+    for (let game = 0; game < 6; game++) {
+      let s = newGame();
+      while (!s.result) {
+        const offered = legalMoves(s);
+        const key = (m: { kind: string }) => JSON.stringify(m);
+        const offeredKeys = new Set(offered.map(key));
+        if (s.phase === 'place') {
+          for (let cell = 0; cell < CELL_COUNT; cell++) {
+            const m = { kind: 'place', cell } as const;
+            expect(isLegal(s, m)).toBe(offeredKeys.has(key(m)));
+          }
+        } else {
+          for (const m of ALL_SOWS) expect(isLegal(s, m)).toBe(offeredKeys.has(key(m)));
+        }
+        s = applyMove(s, offered[Math.floor(rng() * offered.length)]);
+      }
+    }
+  });
+
+  it('conserve beads, keep supplies and the schedule consistent, and end with a result that matches the board', () => {
+    const rng = makeRng(23);
+    const reasons = new Set<string>();
+    for (let game = 0; game < 60; game++) {
+      let s = newGame();
+      while (!s.result) {
+        // A turn starts with a placement exactly when the mover still has supply; with none, it is sow-only.
+        if (s.phase === 'place') expect(s.supply[s.toMove]).toBeGreaterThan(0);
+        if (s.supply[s.toMove] === 0) expect(s.phase).toBe('sow');
+        expect(s.turnsPlayed).toBeLessThan(s.turnLimit);
+        const moves = legalMoves(s);
+        s = applyMove(s, moves[Math.floor(rng() * moves.length)]);
+        for (const p of [0, 1] as const) {
+          expect(beadTotal(s, p)).toBe(28);
+          expect(s.supply[p]).toBeGreaterThanOrEqual(0);
+        }
+        for (let c = 0; c < CELL_COUNT; c++) {
+          // A cell with beads on it has been sown onto, unless the beads are on the ring (placed there).
+          if (!isRing(c) && s.beads[c][0] + s.beads[c][1] > 0) expect(s.lastSower[c]).not.toBe(-1);
+        }
+      }
+      expect(s.phase).toBe('over');
+      expect(legalMoves(s)).toEqual([]);
+      reasons.add(s.result.reason);
+      if (s.result.reason === 'wells') {
+        expect(s.result.winner).not.toBeNull();
+        expect(wellsOwned(s, s.result.winner!)).toBeGreaterThanOrEqual(5);
+      } else {
+        expect(s.turnsPlayed).toBe(s.turnLimit);
+        expect(s.result).toEqual(scoreFallback(s));
+      }
+    }
+    // Random play almost never wins on wells (the hand-made wells tests above cover that), but it must reach the count.
+    expect([...reasons].some((r) => r !== 'wells')).toBe(true);
   });
 });

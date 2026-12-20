@@ -21,7 +21,7 @@ describe('3D layout', () => {
     }
   });
 
-  it('returns null for points on the walnut margin', () => {
+  it('returns null for points on the engraved margin around the grid', () => {
     expect(worldToCell(-5.2, 0)).toBeNull();
     expect(worldToCell(0, 5.01)).toBeNull();
   });

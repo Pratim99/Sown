@@ -63,3 +63,34 @@ describe('provisional ratings', () => {
     expect(formatRating(1500, PROVISIONAL_MATCHES)).toBe('1500');
   });
 });
+
+describe('rating properties', () => {
+  it('is zero-sum between two players on the same K-factor (away from the floor)', () => {
+    for (const [ra, rb] of [[1200, 1200], [1450, 1180], [990, 1720]]) {
+      for (const score of [0, 0.4, 0.5, 0.6, 0.75, 1]) {
+        for (const matches of [0, 30]) {
+          const da = ratingChange(ra, matches, rb, score);
+          const db = ratingChange(rb, matches, ra, 1 - score);
+          // Each side is rounded on its own, so they can differ by one point at most.
+          expect(Math.abs(da + db)).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+
+  it('pays more for beating a stronger player than a weaker one, and costs less to lose to them', () => {
+    expect(ratingChange(1200, 30, 1500, 1)).toBeGreaterThan(ratingChange(1200, 30, 1000, 1));
+    expect(ratingChange(1200, 30, 1500, 0)).toBeGreaterThan(ratingChange(1200, 30, 1000, 0));
+  });
+
+  it('moves a provisional player twice as far as an established one in the same match', () => {
+    // A newcomer (K 40) beats a veteran (K 20) at equal ratings: +20 for one, -10 for the other.
+    expect(ratingChange(1200, 2, 1200, 1)).toBe(20);
+    expect(ratingChange(1200, 40, 1200, 0)).toBe(-10);
+  });
+
+  it('scores a malformed decided match with no points as a full win or loss', () => {
+    expect(matchScore([0, 0], { winner: 'a' }, false)).toBe(1);
+    expect(matchScore([0, 0], { winner: 'b' }, false)).toBe(0);
+  });
+});

@@ -2,8 +2,9 @@
  * Unit tests for online play's server rules (server/game) and the shared
  * protocol helpers, using an in-memory store. No network or database needed.
  */
-import { describe, expect, it } from 'vitest';
-import { legalMoves, type Move } from '../../src/core';
+import { describe, expect, it, vi } from 'vitest';
+import { applyMove, legalMoves, type Move } from '../../src/core';
+import { planTurn } from '../../src/ai/search';
 import { handleRequest, parseRequest } from '../../server/game/handler';
 import { RATE_LIMITS, bucketsFor, checkRateLimits } from '../../server/game/rateLimit';
 import {
@@ -267,5 +268,158 @@ describe('rate limit buckets', () => {
     expect(await checkRateLimits(limiter, 'u', { action: 'create', side: 0 }, limits)).toBe('request');
     // The refused request did not use up the create budget.
     expect(limiter.hits('u', 'create')).toBe(1);
+  });
+});
+
+describe('game service edge cases', () => {
+  /**
+   * The half-moves of a seeded medium-vs-medium game that ends on wells, so
+   * the server can be shown a real wells win played from an empty board.
+   */
+  function wellsWinLine(): Move[] {
+    for (let seed = 1; seed < 20; seed++) {
+      const moves: Move[] = [];
+      let s = replay([]);
+      while (!s.result) {
+        const plan = planTurn(s, 'medium', { seed: seed * 1000 + s.turnsPlayed });
+        for (const m of plan.place ? [plan.place, plan.sow] : [plan.sow]) {
+          moves.push(m);
+          s = applyMove(s, m);
+        }
+      }
+      if (s.result.reason === 'wells') return moves;
+    }
+    throw new Error('no seeded game ended on wells');
+  }
+
+  it('ends an online game won on wells with the rules result, and refuses moves after it', async () => {
+    const { store, game } = await activeGame();
+    const line = wellsWinLine();
+    let g = game;
+    for (const move of line) {
+      const user = replay(g.moves).toMove === 0 ? 'alice' : 'bob';
+      g = await playMove(store, user, g.id, g.move_count, move);
+    }
+    expect(g.status).toBe('finished');
+    expect(g.result).toEqual({ ...replay(line).result!, reason: 'wells' });
+    // Nothing more can be played or resigned.
+    await expectCode(playMove(store, 'alice', g.id, g.move_count, legalMoves(replay([]))[0]), 'conflict');
+    await expectCode(resign(store, 'alice', g.id), 'conflict');
+  }, 30_000);
+
+  it('reports a conflict, not a success, when the game changed between reading and saving a move', async () => {
+    const { store, game } = await activeGame();
+    // Another request lands first: the store refuses the stale write.
+    store.commit = async () => null;
+    await expectCode(playMove(store, 'alice', game.id, 0, legalMoves(replay([]))[0]), 'conflict');
+  });
+
+  it('retries a resignation that races with a move, then succeeds', async () => {
+    const { store, game } = await activeGame();
+    const real = store.commit.bind(store);
+    let refusals = 2;
+    store.commit = async (...args) => (refusals-- > 0 ? null : real(...args));
+    const g = await resign(store, 'bob', game.id);
+    expect(g).toMatchObject({ status: 'finished', result: { winner: 0, reason: 'resign' } });
+  });
+
+  it('gives up creating a game when every invite code it draws is taken', async () => {
+    const store = new MemoryStore();
+    await createGame(store, 'alice', 0, () => 0);
+    await expectCode(createGame(store, 'bob', 0, () => 0), 'server_error');
+  });
+
+  it('refuses to replay a stored move list that contains an illegal move', () => {
+    expect(() => replay([{ kind: 'place', cell: 45 }])).toThrow(/Illegal move/);
+  });
+});
+
+describe('game function HTTP handler: failures', () => {
+  /** Handler dependencies around a fresh store, with every account signed in as `token-<name>`. */
+  function deps(store = new MemoryStore(), limiter = new MemoryRateLimiter()) {
+    return {
+      store,
+      queue: new MemoryQueue(store),
+      authenticate: async (t: string) => (t.startsWith('token-') ? t.slice(6) : null),
+      rateLimiter: limiter,
+    };
+  }
+
+  /** A POST to the game function as `user` with a raw body. */
+  function post(user: string, body: string): Request {
+    return new Request('http://local/game', { method: 'POST', headers: { Authorization: `Bearer token-${user}` }, body });
+  }
+
+  it('refuses methods other than POST and OPTIONS', async () => {
+    const res = await handleRequest(new Request('http://local/game', { method: 'GET' }), deps());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe('bad_request');
+  });
+
+  it('refuses a bad bearer token', async () => {
+    const res = await handleRequest(new Request('http://local/game', {
+      method: 'POST', headers: { Authorization: 'Bearer forged' }, body: '{}',
+    }), deps());
+    expect(res.status).toBe(401);
+  });
+
+  it('refuses an oversized body and a body that is not JSON, with plain messages', async () => {
+    const big = await handleRequest(post('alice', JSON.stringify({ action: 'join', code: 'x'.repeat(5000) })), deps());
+    expect(big.status).toBe(400);
+    expect((await big.json()).error.message).toMatch(/too large/);
+    const junk = await handleRequest(post('alice', '{oops'), deps());
+    expect(junk.status).toBe(400);
+    expect((await junk.json()).error.message).toMatch(/JSON/);
+  });
+
+  it('answers an unexpected failure with a generic 500 that leaks no details', async () => {
+    const d = deps();
+    d.store.getGame = async () => {
+      throw new Error('database password is hunter2');
+    };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await handleRequest(post('alice', JSON.stringify({ action: 'resign', gameId: 'g1' })), d);
+      expect(res.status).toBe(500);
+      const text = await res.text();
+      expect(text).not.toContain('hunter2');
+      expect(JSON.parse(text).error.code).toBe('server_error');
+      // The real error is logged on the server for debugging.
+      expect(log).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('fails closed with a 500 when the rate limiter itself fails', async () => {
+    const limiter = new MemoryRateLimiter();
+    limiter.hit = async () => {
+      throw new Error('limiter down');
+    };
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const store = new MemoryStore();
+      const res = await handleRequest(post('alice', JSON.stringify({ action: 'create', side: 0 })), deps(store, limiter));
+      expect(res.status).toBe(500);
+      // Nothing was created while the limiter was down.
+      expect(store.games.size).toBe(0);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('validates the game id of every game action', () => {
+    const long = 'g'.repeat(65);
+    for (const action of ['cancel', 'timeout', 'active', 'abandon', 'resign']) {
+      expect(parseRequest({ action, gameId: 'g1' })).toEqual({ action, gameId: 'g1' });
+      expect(parseRequest({ action, gameId: long })).toBeNull();
+      expect(parseRequest({ action, gameId: '' })).toBeNull();
+      expect(parseRequest({ action, gameId: 7 })).toBeNull();
+    }
+    expect(parseRequest({ action: 'join', code: 123 })).toBeNull();
+    expect(parseRequest({ action: 'move', gameId: 'g', seq: 1.5, move: { kind: 'place', cell: 0 } })).toBeNull();
+    expect(parseRequest({ action: 'move', gameId: 'g', seq: 0, move: { kind: 'jump' } })).toBeNull();
+    expect(parseRequest(null)).toBeNull();
+    expect(parseRequest('create')).toBeNull();
   });
 });

@@ -68,7 +68,7 @@ the new address, and works without JavaScript.
 - **Board:** a 10 x 10 grid. The middle 8 x 8 is the **field** (squares a1 to h8). The 36
   spaces around it are the **entry ring**, which never scores.
 - **Wells:** eight marked field squares: b7, g7, b2, g2 (outer) and e6, c5, f4, d3 (inner
-  pinwheel). No straight line passes through more than two wells.
+  pinwheel). No row, column or diagonal (no line a sow can follow) passes through more than two wells.
 - **Supply:** each player (Dark, who moves first, and Light) starts with 28 beads off the board.
 - **A turn:** 1) **Place** one bead from your supply on any ring space (skipped once your
   supply is empty). 2) **Sow** (mandatory): pick any space holding your beads, lift *all
@@ -292,16 +292,22 @@ sown/
 │       ├── main.css        Tailwind entry, theme palette, shared card and button styles
 │       └── board2d.css     Styles for the flat SVG board
 └── tests/                  Vitest suite
-    ├── rules.test.ts       Every rule from the rulebook, plus bad-input checks
+    ├── rules.test.ts       Every rule from the rulebook, bad-input checks, and invariants over random games
     ├── fastboard.test.ts   The AI's fast board agrees with the engine over random games
     ├── tt.test.ts          Zobrist hashing and the transposition table
-    ├── ai.test.ts          Legal moves, takes wins, blocks threats, never mutates input
-    ├── selfplay.test.ts    Full games between levels finish; medium beats easy
+    ├── ai.test.ts          Legal turns at every stage, takes wins, blocks threats, never mutates input
+    ├── features.test.ts    The learned evaluation: weights, colour symmetry, tactics
+    ├── selfplay.test.ts    Full games between levels finish; medium and hard beat easy
+    ├── notation.test.ts    Move log, turn counter and end-of-game text
+    ├── boardModel3d.test.ts  The 3D cup shape matches the bead layout
     ├── layout3d.test.ts    3D layout math: picking, cup shape, bead placement
     ├── storage.test.ts     Saved preferences: namespacing, pre-rename migration, broken storage
     ├── online/
     │   ├── service.test.ts     Server rules, HTTP handler and rate limits with in-memory fakes
     │   ├── match.test.ts       Best-of-5 scoring, colours and when a match is decided
+    │   ├── rating.test.ts      Elo by match margin, K-factors, floor, zero-sum
+    │   ├── tiers.test.ts       Rank tiers, unranked players, progress to the next tier
+    │   ├── leaderboards.test.ts  Shared ranks, this week's climbers, win rates, streak flames
     │   ├── rankedMatch.test.ts  Ranked matches on the server: next games, sweeps, game 5, conceding
     │   ├── rematch.test.ts      Rematches: offer, accept, decline, withdraw, both asking, ranked
     │   ├── history.test.ts      Recent games list and rematch states

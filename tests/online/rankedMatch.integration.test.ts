@@ -2,8 +2,9 @@
  * Ranked best-of-5 matches on a real Supabase stack: joining starts the
  * match, each finished game creates the next one in the same transaction
  * (colours swapped, fresh 10+5 clocks), the match is rated once when it is
- * decided, a ranked clock that runs out loses that game, and browsers can
- * read matches but never write them. Needs the same settings as
+ * decided, a ranked clock that runs out loses that game, win streaks grow
+ * and reset match by match, and browsers can read matches but never write
+ * them. Needs the same settings as
  * turnClock.integration.test.ts.
  */
 import { createClient } from '@supabase/supabase-js';
@@ -134,6 +135,40 @@ describe.skipIf(!url || !anonKey || !serviceKey)('ranked matches on Supabase', (
     const conceded = await carol.send({ action: 'resign', gameId: game2.id, match: true });
     expect(conceded).toMatchObject({ status: 'finished', next_game: null });
     expect(await dave.getMatch(game1.match_id!)).toMatchObject({ status: 'finished', points: [0, 4], result: { winner: 'b' }, rating_delta: [-20, 20] });
+  }, 60_000);
+
+  it('extends a win streak match by match, ends it on a loss, and keeps the best streak', async () => {
+    const henry = await newPlayer('henry');
+    const ivy = await newPlayer('ivy');
+    const henryId = henry.user()!.id;
+    const ivyId = ivy.user()!.id;
+
+    /** Plays one ranked match that `loser` concedes straight away. */
+    const concedeMatch = async (creator: OnlineBackend, joiner: OnlineBackend, loser: OnlineBackend): Promise<void> => {
+      const game = await startMatch(creator, joiner);
+      const ended = await loser.send({ action: 'resign', gameId: game.id, match: true });
+      expect(ended).toMatchObject({ status: 'finished', next_game: null });
+      expect((await loser.getMatch(game.match_id!))!.status).toBe('finished');
+    };
+
+    // Henry wins two matches in a row (as creator, then as joiner): a streak of 2.
+    await concedeMatch(henry, ivy, ivy);
+    await concedeMatch(ivy, henry, ivy);
+    expect(await ivy.playerStats([henryId, ivyId])).toEqual(expect.arrayContaining([
+      { player_id: henryId, current_streak: 2, best_streak: 2 },
+      { player_id: ivyId, current_streak: 0, best_streak: 0 },
+    ]));
+
+    // Henry then loses one: his streak ends but his best is kept, and Ivy's starts.
+    await concedeMatch(henry, ivy, henry);
+    expect(await henry.playerStats([henryId, ivyId])).toEqual(expect.arrayContaining([
+      { player_id: henryId, current_streak: 0, best_streak: 2 },
+      { player_id: ivyId, current_streak: 1, best_streak: 1 },
+    ]));
+    // The streaks board lists only players on a live streak.
+    const live = (await henry.topStreaks(1000)).map((st) => st.player_id);
+    expect(live).toContain(ivyId);
+    expect(live).not.toContain(henryId);
   }, 60_000);
 
   it('keeps matches read-only for browsers', async () => {
