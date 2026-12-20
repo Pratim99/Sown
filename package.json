@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "test:e2e:matchmaking": "node tests/e2e/matchmaking.e2e.mjs",
     "test:e2e:abandon": "node tests/e2e/abandon.e2e.mjs",
+    "test:e2e:rematch": "node tests/e2e/rematch.e2e.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p .",
     "build:functions": "node scripts/build-functions.mjs",

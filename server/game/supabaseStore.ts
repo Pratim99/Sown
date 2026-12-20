@@ -10,7 +10,7 @@ import type { Move, Player } from '../../src/core';
 import type { OnlineMatch } from '../../src/online/match';
 import type { OnlineGame, OnlineResult } from '../../src/online/protocol';
 import type { MatchUpdate } from './match';
-import type { GameStore, NewGame } from './service';
+import type { GameStore, NewGame, RematchOffer } from './service';
 
 /** Postgres error code for a unique-constraint violation. */
 const UNIQUE_VIOLATION = '23505';
@@ -97,6 +97,15 @@ export function supabaseStore(db: SupabaseClient): GameStore {
       const { data, error } = await db.from('game_activity').select('active_at').eq('game_id', gameId).eq('user_id', userId).maybeSingle();
       check(error);
       return (data as { active_at: string } | null)?.active_at ?? null;
+    },
+
+    /** Creates a rematch offer and links the finished game to it (or returns its existing rematch), through the atomic SQL function. */
+    async offerRematch(oldId: string, offer: RematchOffer) {
+      const { data, error } = await db.rpc('offer_rematch', { p_old: oldId, p_offer: offer });
+      check(error);
+      const game = asGame(data);
+      if (!game) throw new Error(`offer_rematch returned nothing for game ${oldId}`);
+      return game;
     },
 
     /** Aborts a game that is still waiting. */

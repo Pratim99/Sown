@@ -10,6 +10,7 @@ import { ServiceError, cancelGame, createGame, joinGame, playMove, resign, secur
 import { claimTimeout } from './timeout';
 import { claimAbandon, reportActivity } from './abandon';
 import { seek, unseek, type QueueStore } from './matchmaking';
+import { acceptRematch, offerRematch } from './rematch';
 
 /** What the handler needs from its environment. */
 export interface HandlerDeps {
@@ -98,6 +99,8 @@ export function parseRequest(body: unknown): GameRequest | null {
       if (!isId(b.gameId) || (b.match !== undefined && typeof b.match !== 'boolean')) return null;
       return b.match ? { action: 'resign', gameId: b.gameId, match: true } : { action: 'resign', gameId: b.gameId };
     case 'cancel':
+    case 'rematch':
+    case 'accept':
     case 'timeout':
     case 'active':
     case 'abandon':
@@ -122,6 +125,8 @@ function dispatchGame(store: GameStore, userId: string, req: Exclude<GameRequest
     case 'timeout': return claimTimeout(store, userId, req.gameId);
     case 'active': return reportActivity(store, userId, req.gameId);
     case 'abandon': return claimAbandon(store, userId, req.gameId);
+    case 'rematch': return offerRematch(store, userId, req.gameId);
+    case 'accept': return acceptRematch(store, userId, req.gameId);
   }
 }
 

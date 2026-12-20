@@ -85,6 +85,13 @@
       bg-night/75 px-[clamp(12px,2vw,28px)] backdrop-blur-xl;
   }
 
+  /* Phones: the top bar grows to two rows so the page tabs get their own (see Panel's navSlot). */
+  @media (max-width: 639px) {
+    .topbar {
+      @apply h-auto flex-wrap gap-y-2 py-2;
+    }
+  }
+
   /*
    * Board column: the largest square that fits. On wide screens it fills the space left of the
    * panel (which sits against the right edge) up to the window height under the top bar; the

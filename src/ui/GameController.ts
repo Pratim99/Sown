@@ -15,7 +15,9 @@ import {
 import { readAuthRedirect } from '../online/authRedirect';
 import { ONLINE_CONFIG, savedAccountName } from '../online/config';
 import { sameMove } from '../online/protocol';
-import { requestAiMove } from '../ai/client';
+import { requestAiMove, type AiLevel } from '../ai/client';
+import type { OnlineBackend } from '../online/backend';
+import type { Rewards, RewardsState } from './cosmetics/Rewards';
 import { BoardSwitcher } from './board/BoardSwitcher';
 import { EMPTY_OVERLAY, type ArrowSpec, type OverlaySpec } from './board/types';
 import { sleep } from './dom';
@@ -51,12 +53,36 @@ const AI_MIN_DELAY_MS = 380;
 /** Saved-preference name for remembering the chosen mode (see ./storage). */
 const SETTINGS_KEY = 'settings';
 
+/**
+ * How the game on the board counts towards computer-game rewards. A game
+ * counts once, at the easiest level chosen at any point during it, and only
+ * if it was played against the computer from start to finish with the same
+ * side (so switching to hot seat, or to Easy, cannot earn a Hard win).
+ */
+interface BotTally {
+  level: AiLevel;
+  fair: boolean;
+  reported: boolean;
+}
+
+/** Computer levels from easiest to hardest. */
+const LEVEL_ORDER: readonly AiLevel[] = ['easy', 'medium', 'hard'];
+
+/** The easier of two computer levels. */
+function easier(a: AiLevel, b: AiLevel): AiLevel {
+  return LEVEL_ORDER.indexOf(a) <= LEVEL_ORDER.indexOf(b) ? a : b;
+}
+
 /** Coordinates the board, panel, rules engine and AI for one browser session. */
 export class GameController implements OnlineBoard {
   private readonly view: BoardSwitcher;
   private readonly panel: Panel;
   private readonly banner: EndBanner;
   private settings: Settings = loadSettings();
+  /** The equipped flair and title last seen from the rewards ("flair|title"), or null when signed out. */
+  private shownLook: string | null = null;
+  /** How the current game counts towards computer-game rewards (reset with the board). */
+  private botTally: BotTally = freshTally(this.settings);
 
   private state: GameState = newGame();
   /** State at the start of every turn played so far; the last one may equal `state`. */
@@ -92,7 +118,7 @@ export class GameController implements OnlineBoard {
   private epoch = 0;
 
   /** Creates the views inside `hosts`, wires events and draws the opening position. */
-  constructor(hosts: ControllerHosts) {
+  constructor(hosts: ControllerHosts, private readonly rewards: Rewards | null = null) {
     this.view = new BoardSwitcher(hosts.board, {
       onCellClick: (cell) => this.onCellClick(cell),
       onArrowClick: (dir, pointerType) => this.onArrowClick(dir, pointerType),
@@ -107,6 +133,7 @@ export class GameController implements OnlineBoard {
       onAccount: () => this.openAccount(),
     }, ONLINE_CONFIG !== null);
     this.panel.setAccount(savedAccountName());
+    rewards?.subscribe((r) => this.onRewardsChange(r));
     window.addEventListener('keydown', (e) => this.onKey(e));
     // An invite link (?game=CODE) or a link from an account email (password
     // reset, confirm your email) opens online play straight away.
@@ -305,7 +332,16 @@ export class GameController implements OnlineBoard {
     if (next.result && !prev.result) {
       const text = resultText(next);
       this.banner.show(text.title, text.detail);
+      this.reportBotGame(next);
     }
+  }
+
+  /** Counts a finished game against the computer towards rewards, once, if it played fair (see BotTally). */
+  private reportBotGame(final: GameState): void {
+    const tally = this.botTally;
+    if (this.settings.mode !== 'ai' || !tally.fair || tally.reported || !final.result) return;
+    tally.reported = true;
+    void this.rewards?.botGameFinished(tally.level, final.result.winner === this.settings.humanSide);
   }
 
   /** Builds the log record for a turn ending with `move`, including any forced passes after it. */
@@ -384,6 +420,7 @@ export class GameController implements OnlineBoard {
     this.logLines = [];
     this.placedThisTurn = null;
     this.pendingSync = null;
+    this.botTally = freshTally(this.settings);
     this.banner.hide();
   }
 
@@ -425,6 +462,8 @@ export class GameController implements OnlineBoard {
   private changeSettings(next: Settings): void {
     const prevMode = this.settings.mode;
     const seatsChanged = next.mode !== prevMode || next.humanSide !== this.settings.humanSide;
+    if (seatsChanged || next.mode !== 'ai') this.botTally.fair = false;
+    this.botTally.level = easier(this.botTally.level, next.level);
     this.settings = next;
     saveSettings(next);
     if (next.mode !== prevMode && (next.mode === 'online' || prevMode === 'online')) {
@@ -471,6 +510,24 @@ export class GameController implements OnlineBoard {
     this.online = null;
     this.resetBoard();
     this.renderAll();
+  }
+
+  /**
+   * Shows the equipped flair in the header and, when the player equips
+   * something else, refreshes the online card that shows it too.
+   */
+  private onRewardsChange(r: RewardsState): void {
+    const look = r.signedIn ? `${r.equipped.flair}|${r.equipped.title}` : null;
+    this.panel.setAccountFlair(r.signedIn ? r.equipped.flair : null);
+    if (this.shownLook !== null && look !== null && look !== this.shownLook) void this.onlineCoordinator?.profileChanged();
+    this.shownLook = look;
+  }
+
+  /** Hands the online backend to the rewards, which reload (OnlineBoard). */
+  rewardsMayHaveChanged(backend: OnlineBackend): void {
+    if (!this.rewards) return;
+    this.rewards.attach(backend);
+    void this.rewards.onlineGameFinished();
   }
 
   /** Updates the header's account button (OnlineBoard). */
@@ -573,4 +630,9 @@ function loadSettings(): Settings {
 /** Saves settings to localStorage (ignored if storage is unavailable). */
 function saveSettings(s: Settings): void {
   writeSaved(SETTINGS_KEY, JSON.stringify(s));
+}
+
+/** A new game's reward tally: fair if it starts against the computer. */
+function freshTally(settings: Settings): BotTally {
+  return { level: settings.level, fair: settings.mode === 'ai', reported: false };
 }

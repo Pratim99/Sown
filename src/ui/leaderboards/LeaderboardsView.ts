@@ -7,10 +7,10 @@
  * Pure DOM: it draws what LeaderboardsPage hands it and reports clicks
  * through LeaderboardsActions; it never touches the network.
  *
- * Each player name is followed by an empty flair slot
- * (`data-flair-for="<player id>"`), kept for the equipped flairs and titles
- * of the cosmetic rewards work.
+ * Each player name is followed by their equipped flair (see
+ * ui/cosmetics/badges), in a slot marked `data-flair-for="<player id>"`.
  */
+import { flairBadge } from '../cosmetics/badges';
 import {
   BOARDS, isHotStreak, matchesUntilListed, recordText, winRate, type BoardKind, type Gain, type PlayerStats,
 } from '../../online/leaderboards';
@@ -295,6 +295,7 @@ export class LeaderboardsView {
   /** Builds one player row: rank badge, name (and flair slot), then the board's three numbers. */
   private buildRow(kind: BoardKind, row: BoardRow): HTMLElement {
     const p = row.profile;
+    const flair = flairBadge(p.flair);
     const badge = htmlEl('span', {
       class: `inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${MEDALS[row.rank - 1] ?? 'text-ink-faint'}`,
     }, [String(row.rank)]);
@@ -303,7 +304,7 @@ export class LeaderboardsView {
       ...tierOrNothing(p),
       ...(row.trophy ? [htmlEl('span', { class: 'flex flex-none', title: trophyText(row.trophy) }, [cup(row.trophy.place)])] : []),
       ...(isHotStreak(row.streak) ? [htmlEl('span', { class: 'flex flex-none items-center gap-0.5 text-xs font-semibold text-[#ff9b4a]', title: `${row.streak} ranked wins in a row` }, [flame(), String(row.streak)])] : []),
-      htmlEl('span', { class: 'flex-none empty:hidden', 'data-flair-for': p.id }),
+      htmlEl('span', { class: 'flex flex-none empty:hidden', 'data-flair-for': p.id }, flair ? [flair] : []),
       // Phones rely on the row's highlight alone, to leave room for the name.
       ...(row.me ? [htmlEl('span', { class: 'flex-none rounded-full bg-gold/15 px-1.5 text-[0.68rem] font-medium text-gold max-sm:hidden' }, ['You'])] : []),
     ]);

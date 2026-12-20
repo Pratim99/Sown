@@ -30,6 +30,17 @@ export interface NewGame {
   increment_ms: number;
 }
 
+/** A rematch offer to insert: a waiting game that only `invited` may join. */
+export interface RematchOffer {
+  created_by: string;
+  invited: string;
+  dark: string | null;
+  light: string | null;
+  mode: GameMode;
+  clock_ms: [number, number];
+  increment_ms: number;
+}
+
 /** Persistence used by the service. Every method is a single atomic operation. */
 export interface GameStore {
   /** Inserts a waiting game; returns 'code_taken' if the invite code already exists. */
@@ -59,6 +70,12 @@ export interface GameStore {
   getMatch(id: string): Promise<OnlineMatch | null>;
   /** Marks a waiting game as aborted. Returns null if it is no longer waiting. */
   abort(id: string): Promise<OnlineGame | null>;
+  /**
+   * Creates rematch offer `offer` (waiting, no invite code) after finished
+   * game `oldId` and links the old game to it, unless the old game already
+   * has a rematch: then nothing is created and that existing game is returned.
+   */
+  offerRematch(oldId: string, offer: RematchOffer): Promise<OnlineGame>;
   /** Records that `userId` is using the page of game `gameId` now (by the store's clock). */
   touchActivity(gameId: string, userId: string): Promise<void>;
   /** When `userId` was last reported active in game `gameId` (ISO time), or null if never. */
@@ -139,6 +156,7 @@ export async function joinGame(store: GameStore, userId: string, rawCode: string
   if (!game) throw new ServiceError('not_found', 'No game has that invite code.');
   if (sideOf(game, userId) !== null) return game;
   if (game.status !== 'waiting') throw new ServiceError('conflict', 'That game already has two players.');
+  if (game.invited !== null && game.invited !== userId) throw new ServiceError('forbidden', 'That game is a rematch for someone else.');
   const seat = game.dark === null ? 'dark' : 'light';
   const joined = await store.seatPlayer(game.id, seat, userId);
   if (!joined) throw new ServiceError('conflict', 'Someone else joined that game first.');
@@ -208,10 +226,15 @@ export async function endGame(
   return store.commit(game.id, game.move_count, move, toMove, result, planMatchUpdate(match, game, result, conceder));
 }
 
-/** Cancels a game nobody has joined yet. Only its creator may do this. */
+/**
+ * Cancels a game nobody has joined yet. Only its creator may do this, and
+ * the invited player of a rematch offer, which is how they decline it.
+ */
 export async function cancelGame(store: GameStore, userId: string, gameId: string): Promise<OnlineGame> {
   const game = await mustGet(store, gameId);
-  if (game.created_by !== userId) throw new ServiceError('forbidden', 'Only the player who created a game can cancel it.');
+  if (game.created_by !== userId && game.invited !== userId) {
+    throw new ServiceError('forbidden', 'Only the player who created a game can cancel it.');
+  }
   if (game.status !== 'waiting') throw new ServiceError('conflict', 'Only a game that has not started can be cancelled.');
   const aborted = await store.abort(game.id);
   if (!aborted) throw new ServiceError('conflict', 'Someone joined just now; the game has started.');

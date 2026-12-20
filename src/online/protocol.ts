@@ -65,6 +65,15 @@ export interface OnlineGame {
   match_game: number | null;
   /** Ranked games only: the match's next game, set when this one ends and the match goes on. */
   next_game: string | null;
+  /**
+   * Rematches (see server/game/rematch.ts). A rematch offer is a waiting
+   * game with no invite code that only `invited` may join. `rematch_of` is
+   * the finished game it follows; that game's `rematch_game` points back at
+   * the offer, so both players' screens learn of it.
+   */
+  rematch_of: string | null;
+  rematch_game: string | null;
+  invited: string | null;
   result: OnlineResult | null;
   /**
    * Rating change applied at the end, as [dark, light]. Only games from
@@ -85,6 +94,10 @@ export interface Profile {
   wins: number;
   losses: number;
   draws: number;
+  /** Equipped flair (a cosmetic item id), shown beside the name; absent on rows read before the cosmetics migration. */
+  flair?: string | null;
+  /** Equipped title (a cosmetic item id), shown under the name. */
+  title?: string | null;
 }
 
 /** A request to the game function. Every request needs a signed-in user. */
@@ -95,7 +108,16 @@ export type GameRequest =
   | { action: 'move'; gameId: string; seq: number; move: Move }
   /** Resigns the game; in a ranked match, `match: true` concedes the whole match. */
   | { action: 'resign'; gameId: string; match?: boolean }
+  /** Withdraws a game nobody has joined; the invited player of a rematch offer may also decline it this way. */
   | { action: 'cancel'; gameId: string }
+  /**
+   * Offers a rematch after finished game `gameId` (a casual game, or the last
+   * game of a ranked match): same mode, colours swapped. If the opponent has
+   * already offered one, accepts theirs instead.
+   */
+  | { action: 'rematch'; gameId: string }
+  /** Accepts the rematch offer `gameId` made to the caller, starting it. */
+  | { action: 'accept'; gameId: string }
   /** Ends the game as a loss for the player to move if their clock has run out. */
   | { action: 'timeout'; gameId: string }
   /** Tells the server the player is using the page (see presence.ts). */
@@ -201,9 +223,11 @@ const STATUS_RANK: Record<GameStatus, number> = { waiting: 0, active: 1, finishe
 /**
  * True if `next` is a later snapshot of the same game than `prev`. Live
  * updates and request replies can arrive out of order; older ones are dropped.
+ * A finished game changes once more, when a rematch is offered after it.
  */
 export function isNewer(next: OnlineGame, prev: OnlineGame | null): boolean {
   if (!prev || prev.id !== next.id) return true;
   if (next.move_count !== prev.move_count) return next.move_count > prev.move_count;
-  return STATUS_RANK[next.status] > STATUS_RANK[prev.status];
+  if (next.status !== prev.status) return STATUS_RANK[next.status] > STATUS_RANK[prev.status];
+  return !!next.rematch_game && !prev.rematch_game;
 }

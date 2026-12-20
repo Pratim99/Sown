@@ -1,48 +1,64 @@
 /**
  * Browser entry point: loads the stylesheet, mounts the game controller
  * onto the top bar, board, board-toolbar and panel containers declared in
- * index.html, and, when online play is configured, adds the Play /
- * Leaderboards tabs to the top bar.
+ * index.html, keeps the player's cosmetic rewards, and, when online play is
+ * configured, adds the Play / Leaderboards / Rewards tabs to the top bar.
  * Only the flat board and the panel load here; the 3D board and the
- * Leaderboards page arrive later as separate chunks (see
+ * Leaderboards and Rewards pages arrive later as separate chunks (see
  * ui/board/BoardSwitcher and ui/TabBar).
  */
 import './styles/main.css';
 import { ONLINE_CONFIG, type OnlineConfig } from './online/config';
+import { Rewards } from './ui/cosmetics/Rewards';
+import { UnlockToast } from './ui/cosmetics/UnlockToast';
 import { byId } from './ui/dom';
 import { GameController } from './ui/GameController';
 import { TabBar } from './ui/TabBar';
 import type { LeaderboardsPage } from './ui/leaderboards/LeaderboardsPage';
+import type { RewardsPage } from './ui/cosmetics/RewardsPage';
 
-/** Creates the game, and the page tabs when there is an online backend to rank players. */
+/** Creates the rewards and the game, and the page tabs when there is an online backend. */
 function start(): void {
-  const game = new GameController({ header: byId('topbar'), board: byId('board'), boardTools: byId('board-tools'), panel: byId('panel') });
-  if (ONLINE_CONFIG) mountTabs(game, ONLINE_CONFIG);
+  const rewards = new Rewards(ONLINE_CONFIG);
+  const game = new GameController({ header: byId('topbar'), board: byId('board'), boardTools: byId('board-tools'), panel: byId('panel') }, rewards);
+  const tabs = ONLINE_CONFIG ? mountTabs(game, rewards, ONLINE_CONFIG) : null;
+  const toast = new UnlockToast(document.body, () => tabs?.select('rewards'));
+  rewards.onUnlocked = (ids) => toast.show(ids);
 }
 
 /**
- * Adds the Play / Leaderboards tabs. The Leaderboards page is imported the
- * first time its tab opens; its "Play ranked" button returns to the Play tab
- * and opens online play.
+ * Adds the Play / Leaderboards / Rewards tabs. Each page is imported the
+ * first time its tab opens; their "Play ranked" and "Sign in" buttons return
+ * to the Play tab and open online play.
  */
-function mountTabs(game: GameController, config: OnlineConfig): void {
-  let page: LeaderboardsPage | null = null;
+function mountTabs(game: GameController, rewards: Rewards, config: OnlineConfig): TabBar {
+  let leaderboards: LeaderboardsPage | null = null;
+  let rewardsPage: RewardsPage | null = null;
+  /** Switches to the Play tab and brings up the sign-in or lobby card. */
+  const goOnline = () => {
+    tabs.select('play');
+    game.openAccount();
+  };
   const tabs: TabBar = new TabBar(game.navSlot, {
     play: byId('play-view'),
     leaderboards: byId('leaderboards-view'),
+    rewards: byId('rewards-view'),
     async onLeaderboardsOpen(host) {
-      if (!page) {
+      if (!leaderboards) {
         const { LeaderboardsPage } = await import('./ui/leaderboards/LeaderboardsPage');
-        page ??= new LeaderboardsPage(host, config, {
-          onPlay: () => {
-            tabs.select('play');
-            game.openAccount();
-          },
-        });
+        leaderboards ??= new LeaderboardsPage(host, config, { onPlay: goOnline });
       }
-      await page.open();
+      await leaderboards.open();
+    },
+    async onRewardsOpen(host) {
+      if (!rewardsPage) {
+        const { RewardsPage } = await import('./ui/cosmetics/RewardsPage');
+        rewardsPage ??= new RewardsPage(host, rewards, { onSignIn: goOnline });
+      }
+      await rewardsPage.open();
     },
   });
+  return tabs;
 }
 
 start();
