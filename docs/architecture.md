@@ -14,6 +14,7 @@ Among the browser-only folders, `src/ui` sits on top: only the entry point (`src
 |---|---|---|
 | `src/core/` | The rules engine: board, moves, scoring. Pure functions, no DOM. | nothing else |
 | `src/shared/` | Online rules that the browser and the server both run: game rows and requests, matches, ratings, clocks, matchmaking, presence, and the database types. | `src/core` |
+| `src/game/` | The local game without the page: turn history and Undo, the move log text, settings, reward counting, online sync planning. | `src/core`, `src/shared`, types from `src/ai` |
 | `src/ai/` | The computer opponent (search, evaluation, the Web Worker). | `src/core` |
 | `src/online/` | Browser-side online code: the Supabase client (`backend.ts`), sign-in, Turnstile, leaderboard and season maths. | `src/shared`, `src/core`, `src/platform`, `src/cosmetics/catalog`, types from `src/ai` |
 | `src/cosmetics/` | The rewards catalogue and progress. | `src/shared`, `src/online`, `src/platform`, types from `src/ai` |
@@ -42,6 +43,9 @@ Among the browser-only folders, `src/ui` sits on top: only the entry point (`src
 
 - A rule the server must check (a new game mode, a clock change): `src/shared/`, with
   its tests in `tests/online/`. The server and the browser then use the same function.
+- Game logic for the screen (what Undo does, what the log says, when a move
+  counts): a pure module in `src/game/`, with tests in `tests/game.test.ts`.
+  Controllers in `src/ui/` should only wire events to those modules and draw.
 - Anything that talks to Supabase from the browser: `src/online/backend.ts`, behind
   the `OnlineBackend` interface, so the UI can be tested with a fake backend.
 - A rule that also lives in SQL (ratings, cosmetics unlocks): change both places, and

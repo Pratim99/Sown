@@ -62,7 +62,8 @@ const COVERAGE_FLOORS = {
   'src/cosmetics/**': { lines: 84, branches: 65, functions: 79 },
   'src/shared/**': { lines: 99, branches: 92, functions: 99 },
   'src/online/**': { lines: 33, branches: 28, functions: 38 },
-  'src/ui/notation.ts': { lines: 98, branches: 98, functions: 98 },
+  'src/game/**': { lines: 98, branches: 95, functions: 98 },
+  'src/ui/board/overlay.ts': { lines: 98, branches: 95, functions: 98 },
   'server/game/**': { lines: 70, branches: 78, functions: 52 },
   'deploy/**': { lines: 98, branches: 98, functions: 98 },
 };

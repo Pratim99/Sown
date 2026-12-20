@@ -258,6 +258,14 @@ sown/
 │   │   ├── turnstile.ts    Cloudflare Turnstile: loads the script, runs the "are you human?" check
 │   │   ├── authRedirect.ts Reads what an account email's link (password reset, confirm email) brought back
 │   │   └── config.ts       Reads VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY / VITE_TURNSTILE_SITE_KEY
+│   ├── game/               The local game without the page (no DOM; tests/game.test.ts)
+│   │   ├── history.ts      GameHistory: the position, turn starts for Undo, half-moves, the move log
+│   │   ├── notation.ts     Move-log text and status strings
+│   │   ├── settings.ts     Mode, side and level settings, and reading saved ones
+│   │   ├── botTally.ts     When a game against the computer counts towards rewards
+│   │   └── onlineSync.ts   How to bring the board in line with the server's move list
+│   ├── platform/
+│   │   └── storage.ts      Saved preferences in localStorage, carrying over pre-rename keys
 │   ├── ai/                 The computer opponent
 │   │   ├── client.ts       requestAiMove(state, level): runs the search in a Worker
 │   │   ├── worker.ts       Web Worker entry that runs the search off the main thread
@@ -267,12 +275,9 @@ sown/
 │   │   ├── fastboard.ts    Fast typed-array board with incremental Zobrist hashing
 │   │   └── rng.ts          Seeded random numbers (repeatable games in tests)
 │   ├── ui/                 Everything on screen
-│   │   ├── GameController.ts  Turn flow, history and undo, input, computer turns
+│   │   ├── GameController.ts  Wires input, the computer's turns and online play to game/ and draws the result
 │   │   ├── Panel.ts        Side panel: status, player cards, controls, log, rules
 │   │   ├── EndBanner.ts    End-of-game banner
-│   │   ├── notation.ts     Move-log text and status strings
-│   │   ├── settings.ts     Mode, side and level settings
-│   │   ├── storage.ts      Saved preferences in localStorage, carrying over pre-rename keys
 │   │   ├── Wordmark.ts     Logomark and name shown in the top bar
 │   │   ├── dom.ts          Small typed DOM and SVG helpers
 │   │   ├── online/         The online cards
@@ -283,6 +288,7 @@ sown/
 │   │   │   └── OnlineView.ts   Sign-in form, lobby, game card, leaderboard (DOM only)
 │   │   └── board/          The board, in two interchangeable renderers
 │   │       ├── types.ts        BoardRenderer interface, OverlaySpec, handler types
+│   │       ├── overlay.ts      buildOverlay: targets, arrows, sow ghost and last-move marks for a position
 │   │       ├── BoardSwitcher.ts  Shows the flat board at once, lazy-loads 3D, falls back
 │   │       ├── ViewToolbar.ts  3D / Simple switch and Top / Tilted view button
 │   │       ├── motion.ts       Animation helpers (Motion for DOM, a tiny tween for 3D)

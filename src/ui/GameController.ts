@@ -1,40 +1,37 @@
 /**
- * Turn flow and history for the browser game. Holds the current immutable
- * GameState, the list of turn-start states used for undo, the move log, the
- * sow selection / preview, and runs the computer's turns. It translates
- * BoardView and Panel events into rules-engine calls and redraws both.
+ * Turn flow for the browser game. Keeps the game's history (src/game/history:
+ * the position, Undo and the move log), the sow selection / preview, and runs
+ * the computer's turns. It translates BoardView and Panel events into
+ * rules-engine calls and redraws both. The decisions it makes are pure
+ * functions elsewhere, unit tested without a page: the overlay
+ * (board/overlay), online syncs (game/onlineSync), reward counting
+ * (game/botTally) and saved settings (game/settings).
  *
  * In online mode the OnlineCoordinator (ui/online) owns the connection; this
  * controller only shows the game it is given (OnlineBoard), animates the
  * opponent's moves as they arrive, and reports the local player's moves.
  */
 import {
-  DIRECTIONS, RING_CELLS, applyMove, isLegal, isRing, legalMoves, legalSows, newGame, opponent, sowPath,
-  type Cell, type GameState, type Move, type SowMove,
+  DIRECTIONS, applyMove, isLegal, isRing, legalMoves, type Cell, type GameState, type Move,
 } from '../core';
 import { readAuthRedirect } from '../online/authRedirect';
 import { ONLINE_CONFIG, savedAccountName } from '../online/config';
-import { sameMove } from '../shared/protocol';
-import { requestAiMove, type AiLevel } from '../ai/client';
+import { requestAiMove } from '../ai/client';
 import type { OnlineBackend } from '../online/backend';
 import type { Rewards, RewardsState } from './cosmetics/Rewards';
 import { BoardSwitcher } from './board/BoardSwitcher';
-import { EMPTY_OVERLAY, type ArrowSpec, type OverlaySpec } from './board/types';
+import { buildOverlay, sowOrigins } from './board/overlay';
+import type { OverlaySpec } from './board/types';
 import { sleep } from './dom';
 import { EndBanner } from './EndBanner';
-import { formatPass, formatSow, formatTurn, resultText } from './notation';
+import { resultText } from '../game/notation';
 import { Panel } from './Panel';
 import { OnlineCoordinator, type OnlineBoard, type OnlineSeat } from './online/OnlineCoordinator';
-import { DEFAULT_SETTINGS, isComputer, type Settings } from './settings';
+import { botGameResult, freshTally, tallyAfterSettings, type BotTally } from '../game/botTally';
+import { GameHistory } from '../game/history';
+import { planSync } from '../game/onlineSync';
+import { isComputer, parseSettings, type Settings } from '../game/settings';
 import { readSaved, writeSaved } from '../platform/storage';
-
-/** One completed turn, as recorded for the log and the last-move marks. */
-interface TurnRecord {
-  lines: string[];
-  place: Cell | null;
-  from: Cell;
-  path: Cell[];
-}
 
 /** Where the controller mounts its views. */
 export interface ControllerHosts {
@@ -53,26 +50,6 @@ const AI_MIN_DELAY_MS = 380;
 /** Saved-preference name for remembering the chosen mode (see ./storage). */
 const SETTINGS_KEY = 'settings';
 
-/**
- * How the game on the board counts towards computer-game rewards. A game
- * counts once, at the easiest level chosen at any point during it, and only
- * if it was played against the computer from start to finish with the same
- * side (so switching to hot seat, or to Easy, cannot earn a Hard win).
- */
-interface BotTally {
-  level: AiLevel;
-  fair: boolean;
-  reported: boolean;
-}
-
-/** Computer levels from easiest to hardest. */
-const LEVEL_ORDER: readonly AiLevel[] = ['easy', 'medium', 'hard'];
-
-/** The easier of two computer levels. */
-function easier(a: AiLevel, b: AiLevel): AiLevel {
-  return LEVEL_ORDER.indexOf(a) <= LEVEL_ORDER.indexOf(b) ? a : b;
-}
-
 /** Coordinates the board, panel, rules engine and AI for one browser session. */
 export class GameController implements OnlineBoard {
   private readonly view: BoardSwitcher;
@@ -84,19 +61,8 @@ export class GameController implements OnlineBoard {
   /** How the current game counts towards computer-game rewards (reset with the board). */
   private botTally: BotTally = freshTally(this.settings);
 
-  private state: GameState = newGame();
-  /** State at the start of every turn played so far; the last one may equal `state`. */
-  private turnStarts: GameState[] = [this.state];
-  /** One record per completed turn; records[i] leads from turnStarts[i] to turnStarts[i + 1]. */
-  private records: TurnRecord[] = [];
-  /** Log lines handed to the panel; replaced (never mutated) whenever records change. */
-  private logLines: string[][] = [];
-  /** Ring cell the current player placed on this turn, for the log. */
-  private placedThisTurn: Cell | null = null;
-  /** Every half-move since the opening position; replaced (never mutated) on change. */
-  private halfMoves: Move[] = [];
-  /** halfMoves.length at each entry of turnStarts, so Undo can trim halfMoves too. */
-  private turnStartCounts: number[] = [0];
+  /** The position, its turn-by-turn history and the move log. */
+  private readonly history = new GameHistory();
 
   /** Created the first time online mode is chosen (keeps the online code off the start-up path). */
   private onlineCoordinator: OnlineCoordinator | null = null;
@@ -150,6 +116,11 @@ export class GameController implements OnlineBoard {
 
   // ---------------------------------------------------------------- queries
 
+  /** The position on the board. */
+  private get state(): GameState {
+    return this.history.state;
+  }
+
   /** True if a human may act on the board right now. */
   private get interactive(): boolean {
     if (this.busy || this.state.phase === 'over') return false;
@@ -157,51 +128,21 @@ export class GameController implements OnlineBoard {
     return !isComputer(this.settings, this.state.toMove);
   }
 
-  /** Cells the mover can sow from in the current state. */
-  private sowOrigins(): Cell[] {
-    return [...new Set(legalSows(this.state).map((m) => m.from))];
-  }
-
-  /**
-   * Index in turnStarts that Undo would return to, or -1. Hot seat: the start
-   * of the current turn (if mid-turn) or of the previous turn. Versus the
-   * computer: the latest earlier turn start where the human was to move.
-   */
+  /** Index in the history that Undo would return to, or -1 (see GameHistory.undoTarget). */
   private undoTarget(): number {
-    if (this.settings.mode === 'online') return -1;
-    const last = this.turnStarts.length - 1;
-    const atTurnStart = this.state === this.turnStarts[last];
-    for (let j = atTurnStart ? last - 1 : last; j >= 0; j--) {
-      if (this.settings.mode === 'hotseat' || this.turnStarts[j].toMove === this.settings.humanSide) return j;
-    }
-    return -1;
+    return this.history.undoTarget(this.settings.mode, this.settings.humanSide);
   }
 
   /** Builds the overlay for the current state, selection and preview. */
   private overlay(): OverlaySpec {
-    const lastRec = this.records[this.records.length - 1];
-    const base: OverlaySpec = {
-      ...EMPTY_OVERLAY,
-      lastPlace: this.placedThisTurn === null ? lastRec?.place ?? null : null,
-      lastSow: lastRec ? { from: lastRec.from, path: lastRec.path } : null,
-    };
-    if (!this.interactive) return base;
-    if (this.state.phase === 'place') return { ...base, targets: RING_CELLS };
-
-    const origins = this.sowOrigins();
-    if (this.selected === null) return { ...base, targets: origins };
-    const from = this.selected;
-    const legal = legalSows(this.state).filter((m) => m.from === from);
-    const arrows: ArrowSpec[] = DIRECTIONS.map((d, dir) => ({
-      dir,
-      enabled: legal.some((m) => m.dir[0] === d[0] && m.dir[1] === d[1]),
-    }));
-    let ghost: OverlaySpec['ghost'] = null;
-    if (this.preview !== null && arrows[this.preview].enabled) {
-      const path = sowPath(from, DIRECTIONS[this.preview], this.state.beads[from][this.state.toMove]) ?? [];
-      ghost = { path, player: this.state.toMove, dir: this.preview };
-    }
-    return { ...base, targets: origins.filter((c) => c !== from), selected: from, arrows, ghost };
+    return buildOverlay({
+      state: this.state,
+      lastRecord: this.history.lastRecord,
+      placedThisTurn: this.history.placedThisTurn,
+      interactive: this.interactive,
+      selected: this.selected,
+      preview: this.preview,
+    });
   }
 
   // ---------------------------------------------------------------- rendering
@@ -218,7 +159,7 @@ export class GameController implements OnlineBoard {
     this.panel.render({
       state: this.state,
       settings: this.settings,
-      log: this.logLines,
+      log: this.history.logLines,
       canUndo: this.undoTarget() >= 0,
       aiThinking: this.aiThinking,
       online: this.settings.mode === 'online' ? this.online : null,
@@ -234,7 +175,7 @@ export class GameController implements OnlineBoard {
       if (isRing(cell)) void this.humanMove({ kind: 'place', cell });
       return;
     }
-    if (this.selected === cell || !this.sowOrigins().includes(cell)) {
+    if (this.selected === cell || !sowOrigins(this.state).includes(cell)) {
       this.clearSelection();
       return;
     }
@@ -286,7 +227,7 @@ export class GameController implements OnlineBoard {
    */
   private async humanMove(move: Move): Promise<void> {
     if (!isLegal(this.state, move)) return;
-    const seq = this.halfMoves.length;
+    const seq = this.history.halfMoves.length;
     const done = await this.play(move);
     if (!done) return;
     if (this.settings.mode === 'online') this.onlineCoordinator?.sendMove(move, seq);
@@ -312,48 +253,25 @@ export class GameController implements OnlineBoard {
     if (move.kind === 'place') await this.view.animatePlace(next, move.cell, prev.toMove, isStale);
     else await this.view.animateSow(prev, move, isStale);
     if (isStale()) return false;
-    this.commit(prev, move, next);
+    this.commit(move, next);
     return true;
   }
 
-  /** Records a finished half-move: new state, log line, turn-start history, end banner. */
-  private commit(prev: GameState, move: Move, next: GameState): void {
-    this.state = next;
-    this.halfMoves = [...this.halfMoves, move];
-    if (move.kind === 'place') {
-      this.placedThisTurn = move.cell;
-      return;
-    }
-    this.records = [...this.records, this.recordTurn(prev, move, next)];
-    this.logLines = this.records.map((r) => r.lines);
-    this.turnStarts = [...this.turnStarts, next];
-    this.turnStartCounts = [...this.turnStartCounts, this.halfMoves.length];
-    this.placedThisTurn = null;
-    if (next.result && !prev.result) {
-      const text = resultText(next);
-      this.banner.show(text.title, text.detail);
-      this.reportBotGame(next);
-    }
+  /** Records a finished half-move in the history; shows the end banner if it ended the game. */
+  private commit(move: Move, next: GameState): void {
+    if (!this.history.commit(move, next)) return;
+    const text = resultText(next);
+    this.banner.show(text.title, text.detail);
+    this.reportBotGame(next);
   }
 
-  /** Counts a finished game against the computer towards rewards, once, if it played fair (see BotTally). */
+  /** Counts a finished game against the computer towards rewards, once, if it played fair (see game/botTally). */
   private reportBotGame(final: GameState): void {
-    const tally = this.botTally;
-    if (this.settings.mode !== 'ai' || !tally.fair || tally.reported || !final.result) return;
-    tally.reported = true;
-    void this.rewards?.botGameFinished(tally.level, final.result.winner === this.settings.humanSide);
-  }
-
-  /** Builds the log record for a turn ending with `move`, including any forced passes after it. */
-  private recordTurn(prev: GameState, move: SowMove, next: GameState): TurnRecord {
-    const me = prev.toMove;
-    const count = prev.beads[move.from][me];
-    const lines = [formatTurn(prev.turnsPlayed + 1, me, this.placedThisTurn, formatSow(move, count))];
-    const skips = next.turnsPlayed - prev.turnsPlayed - 1;
-    for (let i = 0; i < skips; i++) {
-      lines.push(formatPass(prev.turnsPlayed + 2 + i, i % 2 === 0 ? opponent(me) : me));
-    }
-    return { lines, place: this.placedThisTurn, from: move.from, path: sowPath(move.from, move.dir, count) ?? [] };
+    if (!final.result) return;
+    const result = botGameResult(this.botTally, this.settings, final.result.winner);
+    if (!result) return;
+    this.botTally = { ...this.botTally, reported: true };
+    void this.rewards?.botGameFinished(result.level, result.won);
   }
 
   // ---------------------------------------------------------------- computer
@@ -412,13 +330,7 @@ export class GameController implements OnlineBoard {
   /** Clears the board and history back to the opening position (no redraw). */
   private resetBoard(): void {
     this.cancelPending();
-    this.state = newGame();
-    this.turnStarts = [this.state];
-    this.turnStartCounts = [0];
-    this.halfMoves = [];
-    this.records = [];
-    this.logLines = [];
-    this.placedThisTurn = null;
+    this.history.reset();
     this.pendingSync = null;
     this.botTally = freshTally(this.settings);
     this.banner.hide();
@@ -443,13 +355,7 @@ export class GameController implements OnlineBoard {
     const j = this.undoTarget();
     if (j < 0) return;
     this.cancelPending();
-    this.state = this.turnStarts[j];
-    this.turnStarts = this.turnStarts.slice(0, j + 1);
-    this.turnStartCounts = this.turnStartCounts.slice(0, j + 1);
-    this.halfMoves = this.halfMoves.slice(0, this.turnStartCounts[j]);
-    this.records = this.records.slice(0, j);
-    this.logLines = this.records.map((r) => r.lines);
-    this.placedThisTurn = null;
+    this.history.undoTo(j);
     this.banner.hide();
     this.renderAll();
     void this.maybeRunAi();
@@ -462,8 +368,7 @@ export class GameController implements OnlineBoard {
   private changeSettings(next: Settings): void {
     const prevMode = this.settings.mode;
     const seatsChanged = next.mode !== prevMode || next.humanSide !== this.settings.humanSide;
-    if (seatsChanged || next.mode !== 'ai') this.botTally.fair = false;
-    this.botTally.level = easier(this.botTally.level, next.level);
+    this.botTally = tallyAfterSettings(this.botTally, this.settings, next);
     this.settings = next;
     saveSettings(next);
     if (next.mode !== prevMode && (next.mode === 'online' || prevMode === 'online')) {
@@ -560,17 +465,9 @@ export class GameController implements OnlineBoard {
       this.pendingSync = moves;
       return;
     }
-    const local = this.halfMoves;
-    const shared = Math.min(local.length, moves.length);
-    let agree = true;
-    for (let i = 0; i < shared; i++) {
-      if (!sameMove(local[i], moves[i])) {
-        agree = false;
-        break;
-      }
-    }
-    if (!agree || (force && moves.length !== local.length)) this.loadMoves(moves);
-    else if (moves.length > local.length) void this.animateMoves(moves.slice(local.length));
+    const plan = planSync(this.history.halfMoves, moves, force);
+    if (plan.kind === 'reload') this.loadMoves(moves);
+    else if (plan.kind === 'animate') void this.animateMoves(plan.extra);
     else this.renderAll();
   }
 
@@ -587,7 +484,7 @@ export class GameController implements OnlineBoard {
     for (const move of extra) {
       if (!isLegal(this.state, move)) {
         console.error('Server sent a move that is illegal here; reloading the game.', move);
-        this.loadMoves([...this.halfMoves, ...extra]);
+        this.loadMoves([...this.history.halfMoves, ...extra]);
         return;
       }
       if (!(await this.play(move))) return;
@@ -605,34 +502,18 @@ export class GameController implements OnlineBoard {
         console.error('Stopped loading an online game at an illegal move.', move);
         break;
       }
-      this.commit(this.state, move, applyMove(this.state, move));
+      this.commit(move, applyMove(this.state, move));
     }
     this.renderAll();
   }
 }
 
-/** Reads saved settings from localStorage, falling back to the defaults. */
+/** Reads the saved settings, falling back to the defaults (see parseSettings). */
 function loadSettings(): Settings {
-  try {
-    const raw = readSaved(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    const s = JSON.parse(raw) as Partial<Settings>;
-    return {
-      mode: s.mode === 'hotseat' || (s.mode === 'online' && ONLINE_CONFIG) ? s.mode : 'ai',
-      humanSide: s.humanSide === 1 ? 1 : 0,
-      level: s.level === 'easy' || s.level === 'hard' ? s.level : 'medium',
-    };
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
+  return parseSettings(readSaved(SETTINGS_KEY), ONLINE_CONFIG !== null);
 }
 
 /** Saves settings to localStorage (ignored if storage is unavailable). */
 function saveSettings(s: Settings): void {
   writeSaved(SETTINGS_KEY, JSON.stringify(s));
-}
-
-/** A new game's reward tally: fair if it starts against the computer. */
-function freshTally(settings: Settings): BotTally {
-  return { level: settings.level, fair: settings.mode === 'ai', reported: false };
 }

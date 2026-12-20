@@ -21,9 +21,9 @@ import { animateEl } from './board/motion';
 import { createWordmark } from './Wordmark';
 import { flairBadge } from './cosmetics/badges';
 import { clearChildren, htmlEl, svgEl } from './dom';
-import { stepText, turnCounter } from './notation';
+import { stepText, turnCounter } from '../game/notation';
 import type { OnlineSeat } from './online/OnlineCoordinator';
-import { isComputer, type GameMode, type Settings } from './settings';
+import { isComputer, type GameMode, type Settings } from '../game/settings';
 
 /** Everything the panel needs to draw itself. */
 export interface PanelModel {
