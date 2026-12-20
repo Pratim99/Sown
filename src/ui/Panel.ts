@@ -223,6 +223,11 @@ export class Panel {
     }, ['How to play', chevron]);
     root.append(htmlEl('details', { class: 'card group' }, [summary, rules]));
     root.append(this.leaderboardHost);
+    // The stores require the privacy policy to be reachable from inside the app; the page is
+    // bundled with the game (public/privacy.html), so it opens offline in the app too.
+    root.append(htmlEl('footer', { class: 'px-1 pb-2 text-xs text-ink-faint' }, [
+      htmlEl('a', { href: './privacy.html', class: 'underline-offset-2 hover:text-ink hover:underline' }, ['Privacy policy']),
+    ]));
   }
 
   /** Creates the score card for one player: name and seat tag, three stats, and a wells-to-win bar. */
