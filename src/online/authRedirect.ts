@@ -9,6 +9,7 @@
  * a failed link can be explained in plain words. supabase-js itself turns a
  * successful link into a session.
  */
+import { isNativeApp, shareableBase } from '../platform/app';
 
 /** What an auth email link brought back. */
 export type AuthRedirect =
@@ -54,11 +55,13 @@ export function readAuthRedirect(href: string): AuthRedirect | null {
 /**
  * The address auth emails should send the player back to: this page, without
  * any query string or fragment (an invite code or an old token must not be
- * carried into the email). It must be listed under Redirect URLs in Supabase.
+ * carried into the email). In the mobile app (`native`) it is the public
+ * website instead, since the app's own address only exists on the device:
+ * the player finishes a reset or confirmation there, then signs in to the
+ * app as usual. It must be listed under Redirect URLs in Supabase.
  */
-export function authReturnUrl(href: string): string {
-  const url = new URL(href);
-  return `${url.origin}${url.pathname}`;
+export function authReturnUrl(href: string, native = isNativeApp()): string {
+  return shareableBase(href, native);
 }
 
 /** The address with the auth fragment and error parameters removed, for `history.replaceState`. */

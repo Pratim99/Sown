@@ -16,7 +16,11 @@ glossy and cast shadows into the cups, and sowing is animated like a hand droppi
 bead per cup. A lighter **Simple** (flat SVG) board is one click away, and is used
 automatically where 3D isn't available.
 
-**Play it now:** https://wellssown.com
+**Play it now:** https://wellssown.com (installable as an app from the browser menu)
+
+**iPhone and Android apps:** the same game in a native shell built with Capacitor
+(`ios/`, `android/`). How to build them, what changes inside the app, and the store
+setup steps are in [MOBILE.md](MOBILE.md).
 
 ## Quick start
 
@@ -40,6 +44,9 @@ Other scripts:
 | `npm run test:e2e:abandon` | A player walks away from a ranked match and loses it, in real time (about 2.5 minutes) |
 | `npm run build:functions` | Bundle the online server function for Supabase |
 | `npm run test:e2e` | Two-browser online test (needs the local Supabase stack and `npm run dev`) |
+| `npm run app:sync` | Build the game and copy it into the iOS and Android projects (Node 24; see [MOBILE.md](MOBILE.md)) |
+| `npm run app:ios` / `npm run app:android` | The same, then open Xcode / Android Studio |
+| `npm run app:art` | Redraw the app icon and splash screen and cut every size |
 
 The built site in `dist/` is plain static files, so it can be hosted anywhere. This repo
 publishes it automatically: `.github/workflows/deploy.yml` runs the tests, builds, and

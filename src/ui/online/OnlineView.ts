@@ -12,6 +12,7 @@ import { USERNAME_PATTERN, type OnlineGame, type Profile } from '../../online/pr
 import { LEADERBOARD_MIN_MATCHES, PROVISIONAL_MATCHES, formatRating, isProvisional } from '../../online/rating';
 import { TIME_CONTROLS, describeTimeControl, formatClock } from '../../online/turnClock';
 import type { CaptchaStatus } from '../../online/turnstile';
+import type { AuthProviders } from '../../online/backend';
 import { flairBadge, titleLine } from '../cosmetics/badges';
 import { clearChildren, htmlEl } from '../dom';
 import type { RecentItem, RematchState } from './history';
@@ -21,8 +22,12 @@ export interface OnlineActions {
   signIn(email: string, password: string): void;
   signUp(email: string, password: string, username: string): void;
   signOut(): void;
-  /** Leaves for Google's sign-in page. */
+  /** Signs in with Google (Google's page on the website, the phone's sheet in the app). */
   signInWithGoogle(): void;
+  /** Signs in with Apple, the same way. */
+  signInWithApple(): void;
+  /** Deletes the signed-in account for good (after the player confirmed twice). */
+  deleteAccount(): void;
   /** Sets the username of an account made through Google. */
   chooseUsername(username: string): void;
   /** Opens the "forgot your password?" screen, with `email` filled in if the player typed one. */
@@ -157,6 +162,9 @@ const GOOGLE_MARK: [string, string][] = [
   ['#34A853', 'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'],
 ];
 
+/** Apple's logo as one path (viewBox 0 0 814 1000), for the Sign in with Apple button. */
+const APPLE_MARK = 'M788 341c-6 4-108 62-108 190 0 148 130 200 134 202-1 3-21 72-69 142-43 62-88 124-156 124s-86-40-165-40c-77 0-104 41-166 41s-106-57-156-127C44 791 0 671 0 556c0-184 120-282 238-282 63 0 115 41 155 41 38 0 97-44 168-44 27 0 124 2 188 70zM555 169c30-35 51-84 51-133 0-7-1-14-2-19-48 2-105 32-140 72-27 31-53 80-53 130 0 8 1 15 2 18 3 1 8 1 13 1 43 0 97-29 129-69z';
+
 /** Shortest password the forms accept (Supabase checks its own minimum too). */
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -204,10 +212,11 @@ export class OnlineView {
    * Shows the sign-in / create-account form. `hint` explains why (e.g. an
    * invite link needs an account). With `captcha`, the form gets an empty
    * slot for the human check, which is returned for the caller to fill, and
-   * its submit button stays off until setCaptchaStatus('ready'). With
-   * `google`, a "Continue with Google" button sits above the form.
+   * its submit button stays off until setCaptchaStatus('ready'). Each
+   * provider in `providers` gets a "Continue with …" button above the form
+   * (Apple first, as Apple's design rules ask for in the iOS app).
    */
-  showSignedOut(hint: string | null, captcha = false, google = false): HTMLElement | null {
+  showSignedOut(hint: string | null, captcha = false, providers: AuthProviders = { google: false, apple: false }): HTMLElement | null {
     let signUp = false;
     const email = htmlEl('input', { type: 'email', name: 'email', autocomplete: 'email', required: '', class: INPUT });
     const password = htmlEl('input', {
@@ -252,8 +261,9 @@ export class OnlineView {
       else this.actions.signIn(email.value.trim(), password.value);
     });
     const intro = hint ?? 'Sign in to play other people, keep your record and climb the leaderboard.';
-    const googleRow = google ? [this.googleButton(), htmlEl('p', { class: 'text-center text-xs text-ink-faint' }, ['or'])] : [];
-    this.setBody([htmlEl('p', { class: 'text-sm text-ink-dim' }, [intro]), ...googleRow, form]);
+    const providerButtons = [...(providers.apple ? [this.appleButton()] : []), ...(providers.google ? [this.googleButton()] : [])];
+    const providerRow = providerButtons.length ? [...providerButtons, htmlEl('p', { class: 'text-center text-xs text-ink-faint' }, ['or'])] : [];
+    this.setBody([htmlEl('p', { class: 'text-sm text-ink-dim' }, [intro]), ...providerRow, form]);
     this.authSubmit = submit;
     this.captchaNote = note;
     if (captcha) this.setCaptchaStatus('pending');
@@ -404,8 +414,9 @@ export class OnlineView {
 
     const games = model.openGames.map((item) => this.openGameRow(item));
     const recent = model.recent.map((item) => this.recentRow(item));
-    const signOut = htmlEl('button', { type: 'button', class: 'self-start text-sm text-ink-faint underline-offset-2 hover:text-ink hover:underline' }, ['Sign out']);
+    const signOut = htmlEl('button', { type: 'button', class: 'text-sm text-ink-faint underline-offset-2 hover:text-ink hover:underline' }, ['Sign out']);
     signOut.addEventListener('click', () => this.actions.signOut());
+    const accountRow = htmlEl('div', { class: 'flex flex-wrap items-center justify-between gap-2' }, [signOut, this.deleteAccountButton()]);
 
     this.setBody([
       who,
@@ -421,7 +432,7 @@ export class OnlineView {
       ...(recent.length ? [htmlEl('div', { class: 'flex flex-col gap-1.5' }, [
         htmlEl('h3', { class: 'text-xs font-medium text-ink-faint' }, ['Recent games']), ...recent,
       ])] : []),
-      signOut,
+      accountRow,
     ]);
   }
 
@@ -714,6 +725,49 @@ export class OnlineView {
       svg.append(path);
     }
     btn.prepend(svg);
+    return btn;
+  }
+
+  /**
+   * Makes the "Sign in with Apple" button: white Apple mark on black, as
+   * Apple's design rules ask for on dark backgrounds.
+   */
+  private appleButton(): HTMLButtonElement {
+    const btn = this.button('Continue with Apple', () => this.actions.signInWithApple());
+    btn.classList.add('flex', 'items-center', 'justify-center', 'gap-2', '!bg-black', '!text-white');
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 814 1000');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('fill', 'currentColor');
+    path.setAttribute('d', APPLE_MARK);
+    svg.append(path);
+    btn.prepend(svg);
+    return btn;
+  }
+
+  /**
+   * Makes the "Delete account" button. It takes three clicks: the first
+   * arms it, the second shows what will be lost, the third deletes.
+   */
+  private deleteAccountButton(): HTMLButtonElement {
+    let step = 0;
+    const btn = htmlEl('button', { type: 'button', class: 'text-sm text-ink-faint underline-offset-2 hover:text-[#ffb3c0] hover:underline' }, ['Delete account']);
+    btn.addEventListener('click', () => {
+      step += 1;
+      if (step === 1) {
+        btn.textContent = 'Delete account? Click again';
+        btn.classList.add('text-[#ffb3c0]');
+      } else if (step === 2) {
+        btn.textContent = 'Rating and record are lost for good. Delete?';
+      } else {
+        btn.disabled = true;
+        this.actions.deleteAccount();
+      }
+    });
     return btn;
   }
 

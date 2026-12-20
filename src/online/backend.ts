@@ -9,6 +9,8 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { authReturnUrl, readAuthRedirect, type AuthRedirect } from './authRedirect';
 import type { OnlineConfig } from './config';
+import { currentPlatform, type Platform } from '../platform/app';
+import { nativeIdToken, nativeSignOut, type NativeProvider } from './nativeSignIn';
 import type { GameMode, OnlineMatch } from './match';
 import type { SeekStatus } from './matchmaking';
 import type { GameErrorCode, GameRequest, GameResponse, OnlineGame, Profile } from './protocol';
@@ -33,9 +35,41 @@ export interface AuthUser {
   needsUsername: boolean;
 }
 
-/** The sign-in methods turned on in the Supabase project, besides email and password. */
+/**
+ * The sign-in methods offered besides email and password: those turned on
+ * in the Supabase project that also work where the game is running.
+ */
 export interface AuthProviders {
   google: boolean;
+  apple: boolean;
+}
+
+/** The project's public auth settings that matter here (GET /auth/v1/settings). */
+export interface AuthSettings {
+  external?: { google?: unknown; apple?: unknown };
+}
+
+/**
+ * Which providers to offer on `platform`, given the project's auth settings
+ * and the build's Google client IDs.
+ * - Website: whatever the project has on (both use OAuth redirects).
+ * - iOS app: Google needs both the web and iOS client IDs; Apple is native.
+ * - Android app: Google needs the web client ID. Sign in with Apple on
+ *   Android would need a web redirect flow, and Apple's rule only covers
+ *   iOS, so it is not offered there.
+ */
+export function offeredProviders(settings: AuthSettings, platform: Platform, config: Pick<OnlineConfig, 'googleClientIds'>): AuthProviders {
+  const google = settings.external?.google === true;
+  const apple = settings.external?.apple === true;
+  const ids = config.googleClientIds;
+  switch (platform) {
+    case 'web':
+      return { google, apple };
+    case 'ios':
+      return { google: google && Boolean(ids?.web && ids.ios), apple };
+    case 'android':
+      return { google: google && Boolean(ids?.web), apple: false };
+  }
 }
 
 /** Builds the AuthUser for a session's user, or null when signed out. */
@@ -76,13 +110,23 @@ export interface OnlineBackend {
   signIn(email: string, password: string, captchaToken?: string): Promise<void>;
   /** Signs out on this device. */
   signOut(): Promise<void>;
-  /** Which other sign-in methods (Google) the project has turned on. Never rejects: on failure, none. */
+  /** Which other sign-in methods (Google, Apple) can be offered here. Never rejects: on failure, none. */
   providers(): Promise<AuthProviders>;
   /**
-   * Leaves for Google's sign-in page. Google sends the player back to this
-   * page, signed in (a new account is created on first use).
+   * Signs in with Google (a new account is created on first use). On the
+   * website this leaves for Google's page, which sends the player back here
+   * signed in; in the app it opens the phone's sign-in sheet and resolves
+   * once signed in. Rejects with SignInCancelled if the player closes the sheet.
    */
   signInWithGoogle(): Promise<void>;
+  /** Signs in with Apple, the same way as signInWithGoogle. */
+  signInWithApple(): Promise<void>;
+  /**
+   * Deletes the signed-in player's account for good: profile, rating and
+   * history go with it, and they are signed out. Games they played stay in
+   * their opponents' history with an empty seat.
+   */
+  deleteAccount(): Promise<void>;
   /**
    * Sets the signed-in player's username and records that they chose it
    * (ends `needsUsername`). Rejects with 'conflict' when the name is taken.
@@ -277,6 +321,8 @@ const STATS_COLUMNS = 'player_id, current_streak, best_streak';
 /** OnlineBackend over a Supabase project (auth, PostgREST, Edge Function, Realtime). */
 class SupabaseBackend implements OnlineBackend {
   private current: AuthUser | null = null;
+  /** How the current session signed in ("email", "google", "apple"), or null when signed out. */
+  private provider: string | null = null;
   private accessToken: string | null = null;
   private readonly listeners = new Set<(user: AuthUser | null) => void>();
   /** True from a password reset link's sign-in until a new password is saved (or sign-out). */
@@ -300,6 +346,8 @@ class SupabaseBackend implements OnlineBackend {
     client.auth.onAuthStateChange((event, session) => {
       const next = authUserOf(session);
       this.accessToken = session?.access_token ?? null;
+      const provider = (session?.user.app_metadata as { provider?: unknown } | undefined)?.provider;
+      this.provider = typeof provider === 'string' ? provider : null;
       let changed = next?.id !== this.current?.id;
       this.current = next;
       if (event === 'PASSWORD_RECOVERY') {
@@ -355,29 +403,68 @@ class SupabaseBackend implements OnlineBackend {
     authError(error);
   }
 
-  /** Signs out locally. */
+  /** Signs out locally (and, in the app, out of the phone's Google sign-in so another account can be picked). */
   async signOut(): Promise<void> {
+    const provider = this.currentProvider();
     const { error } = await this.client.auth.signOut({ scope: 'local' });
     this.recovering = false;
+    if (provider && currentPlatform() !== 'web') await nativeSignOut(provider, this.config.googleClientIds ?? { web: null, ios: null });
     authError(error);
   }
 
-  /** Reads the project's public auth settings (which providers are on). */
+  /** Reads the project's public auth settings and keeps the providers that work on this platform. */
   async providers(): Promise<AuthProviders> {
     try {
       const res = await fetch(`${this.config.url}/auth/v1/settings`, { headers: { apikey: this.config.anonKey } });
-      const body = (await res.json()) as { external?: { google?: unknown } };
-      return { google: res.ok && body.external?.google === true };
+      if (!res.ok) return { google: false, apple: false };
+      return offeredProviders((await res.json()) as AuthSettings, currentPlatform(), this.config);
     } catch {
-      return { google: false };
+      return { google: false, apple: false };
     }
   }
 
-  /** Starts Google sign-in; supabase-js navigates the page to Google. */
-  async signInWithGoogle(): Promise<void> {
-    const redirectTo = typeof location === 'undefined' ? undefined : authReturnUrl(location.href);
-    const { error } = await this.client.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+  /** Signs in with Google: OAuth redirect on the website, the phone's sheet in the app. */
+  signInWithGoogle(): Promise<void> {
+    return this.signInWith('google');
+  }
+
+  /** Signs in with Apple: OAuth redirect on the website, the phone's sheet in the app. */
+  signInWithApple(): Promise<void> {
+    return this.signInWith('apple');
+  }
+
+  /**
+   * Signs in with `provider`. On the website supabase-js navigates the page
+   * to the provider. In the app the phone's sheet returns an ID token that
+   * Supabase exchanges for a session (no "are you human?" check is needed:
+   * Supabase skips it for ID tokens, which Google or Apple already vouch for).
+   */
+  private async signInWith(provider: NativeProvider): Promise<void> {
+    if (currentPlatform() === 'web') {
+      const redirectTo = typeof location === 'undefined' ? undefined : authReturnUrl(location.href);
+      const { error } = await this.client.auth.signInWithOAuth({ provider, options: { redirectTo } });
+      authError(error);
+      return;
+    }
+    const id = await nativeIdToken(provider, this.config.googleClientIds ?? { web: null, ios: null });
+    const { error } = await this.client.auth.signInWithIdToken({ provider: id.provider, token: id.token, nonce: id.nonce });
     authError(error);
+  }
+
+  /** The provider the current session signed in with, when it is Google or Apple. */
+  private currentProvider(): NativeProvider | null {
+    return this.provider === 'google' || this.provider === 'apple' ? this.provider : null;
+  }
+
+  /**
+   * Deletes the account through the database's `delete_my_account` function
+   * (it can only ever delete the caller), then clears the now-dead session.
+   */
+  async deleteAccount(): Promise<void> {
+    if (!this.current) throw new OnlineError('auth', 'Please sign in first.');
+    const { error } = await this.client.rpc('delete_my_account');
+    if (error) throw new OnlineError('network', `Could not delete your account (${error.message}). Please try again.`);
+    await this.signOut().catch(() => { /* the session is gone with the account either way */ });
   }
 
   /** Renames the profile, then marks the name as chosen in the account's metadata. */

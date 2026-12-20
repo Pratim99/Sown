@@ -14,8 +14,13 @@
  * check on the sign-in and password reset forms and sends its token with
  * each attempt.
  *
- * Google sign-in: when the Supabase project has Google turned on, the form
- * offers "Continue with Google". A new Google account first picks a username.
+ * Google and Apple sign-in: when the Supabase project has them turned on
+ * (and, in the mobile app, the phone can do it natively), the form offers
+ * "Continue with Apple / Google". A new account made this way first picks a
+ * username.
+ *
+ * Account deletion: "Delete account" in the lobby removes the account and
+ * everything tied to it (the app stores require this to be in the app).
  *
  * Password reset: "Forgot your password?" emails a link; the link opens this
  * page signed in for recovery, and the player must choose a new password
@@ -32,6 +37,8 @@ import type { OnlineConfig } from '../../online/config';
 import { roleOf, type GameMode, type OnlineMatch } from '../../online/match';
 import { isNewer, normalizeCode, sideOf, type GameRequest, type OnlineGame, type Profile } from '../../online/protocol';
 import { formatRating } from '../../online/rating';
+import { isNativeApp, shareableBase } from '../../platform/app';
+import { SignInCancelled } from '../../online/nativeSignIn';
 import { Captcha, loadTurnstile } from '../../online/turnstile';
 import { readSaved, writeSaved } from '../storage';
 import { OnlineView, describeEnd, type MatchModel, type OnlineActions } from './OnlineView';
@@ -127,7 +134,7 @@ export class OnlineCoordinator implements OnlineActions {
   /** The search for an opponent ("Find opponent"), created once connected. */
   private matchmaker: Matchmaker | null = null;
   /** The project's other sign-in methods, read once after connecting. */
-  private providers: AuthProviders = { google: false };
+  private providers: AuthProviders = { google: false, apple: false };
 
   /** Creates the cards in the panel slots; nothing touches the network until activate(). */
   constructor(
@@ -263,10 +270,46 @@ export class OnlineCoordinator implements OnlineActions {
     this.backend!.signOut().catch((err) => this.fail(err));
   }
 
-  /** Leaves for Google's sign-in page (the page reloads signed in when Google sends the player back). */
+  /**
+   * Signs in with Google. On the website the page leaves for Google and
+   * reloads signed in; in the app the phone's sheet opens and the auth
+   * listener moves on once Supabase accepts its token.
+   */
   signInWithGoogle(): void {
     this.view.setMessage('Opening Google…');
-    this.backend!.signInWithGoogle().catch((err) => this.fail(err));
+    this.backend!.signInWithGoogle().then(() => this.afterProviderSignIn(), (err) => this.providerFailed(err));
+  }
+
+  /** Signs in with Apple, the same way as signInWithGoogle. */
+  signInWithApple(): void {
+    this.view.setMessage('Opening Apple…');
+    this.backend!.signInWithApple().then(() => this.afterProviderSignIn(), (err) => this.providerFailed(err));
+  }
+
+  /** Clears the "Opening …" note once the app's sheet has signed the player in (the website has already left). */
+  private afterProviderSignIn(): void {
+    if (isNativeApp()) this.view.setMessage(null);
+  }
+
+  /** Reports a failed provider sign-in; closing the sheet is not an error. */
+  private providerFailed(err: unknown): void {
+    if (err instanceof SignInCancelled) this.view.setMessage(null);
+    else this.fail(err, 'Sign-in did not work. Please try again.');
+  }
+
+  /** Deletes the account; the auth listener then shows the signed-out form. */
+  deleteAccount(): void {
+    this.matchmaker?.abandon();
+    this.closeGame();
+    saveCurrentGame(null);
+    this.view.setMessage('Deleting your account…');
+    this.backend!.deleteAccount().then(
+      () => this.view.setMessage('Your account has been deleted.'),
+      (err) => {
+        this.fail(err);
+        void this.showLobby();
+      },
+    );
   }
 
   /** Saves the username a new Google account chose, then carries on as after any sign-in. */
@@ -830,7 +873,7 @@ export class OnlineCoordinator implements OnlineActions {
   /** Shows the sign-in form (with the human check when configured). */
   private showSignInForm(): void {
     const hint = this.pendingInvite ? 'Sign in or create an account to join the game you were invited to.' : null;
-    const slot = this.view.showSignedOut(hint, Boolean(this.config.turnstileSiteKey), this.providers.google);
+    const slot = this.view.showSignedOut(hint, Boolean(this.config.turnstileSiteKey), this.providers);
     if (slot) void this.mountCaptcha(slot, 'auth');
   }
 
@@ -889,9 +932,12 @@ export class OnlineCoordinator implements OnlineActions {
   }
 }
 
-/** The shareable link for an invite code (this page with ?game=CODE), or null while the code is unknown. */
+/**
+ * The shareable link for an invite code (this page with ?game=CODE; the
+ * public website when playing in the app), or null while the code is unknown.
+ */
 function inviteUrl(code: string): string | null {
-  return code ? `${location.origin}${location.pathname}?game=${code}` : null;
+  return code ? `${shareableBase(location.href)}?game=${code}` : null;
 }
 
 /** Reads the remembered current game id. */
