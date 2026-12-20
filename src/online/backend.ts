@@ -12,10 +12,11 @@ import type { OnlineConfig } from './config';
 import type { GameMode, OnlineMatch } from './match';
 import type { SeekStatus } from './matchmaking';
 import type { GameErrorCode, GameRequest, GameResponse, OnlineGame, Profile } from './protocol';
-import type { PlayerStats, RatingChange } from './leaderboards';
+import type { Gain, PlayerStats } from './leaderboards';
 import { emptyStats, type CosmeticKind, type RewardStats, type StatKey } from '../cosmetics/catalog';
 import type { AiLevel } from '../ai/client';
 import { LEADERBOARD_MIN_MATCHES } from './rating';
+import type { Trophy } from './seasons';
 
 /** The reply to a matchmaking request: the game once paired, or the search's status (null: not searching). */
 export type SeekReply = { game: OnlineGame } | { seeking: SeekStatus | null };
@@ -120,8 +121,13 @@ export interface OnlineBackend {
    * are rated strictly higher than `rating`; a player's rank is this plus one.
    */
   playersRatedAbove(rating: number): Promise<number>;
-  /** Every rating change recorded since `since`, newest first, at most `limit` of them. */
-  ratingChangesSince(since: Date, limit: number): Promise<RatingChange[]>;
+  /**
+   * Rating gained from `from` to `to` by players with at least `minMatches`
+   * rated matches in that time, best first, at most `limit` (up to 200).
+   */
+  ratingGains(from: Date, to: Date, minMatches: number, limit: number): Promise<Gain[]>;
+  /** Trophies the given players won in finished seasons, newest season first. */
+  seasonTrophies(ids: string[]): Promise<Trophy[]>;
   /** Stats (win streaks) of the given players; players with no rated match yet have no row. */
   playerStats(ids: string[]): Promise<PlayerStats[]>;
   /** The longest current ranked win streaks, longest first (players on a streak only). */
@@ -448,13 +454,21 @@ class SupabaseBackend implements OnlineBackend {
     return count ?? 0;
   }
 
-  /** Reads rating_history rows newer than `since` (the table is public; see the rating overhaul migration). */
-  async ratingChangesSince(since: Date, limit: number): Promise<RatingChange[]> {
-    const { data, error } = await this.client.from('rating_history')
-      .select('player, rating_before, rating_after, created_at')
-      .gte('created_at', since.toISOString()).order('created_at', { ascending: false }).limit(limit);
+  /** Calls the rating_gains database function (see the seasons migration). */
+  async ratingGains(from: Date, to: Date, minMatches: number, limit: number): Promise<Gain[]> {
+    const { data, error } = await this.client.rpc('rating_gains', {
+      p_from: from.toISOString(), p_to: to.toISOString(), p_min_matches: minMatches, p_limit: limit,
+    });
     readError(error);
-    return (data ?? []) as RatingChange[];
+    return (data ?? []) as Gain[];
+  }
+
+  /** Calls the season_trophies database function (see the seasons migration). */
+  async seasonTrophies(ids: string[]): Promise<Trophy[]> {
+    if (ids.length === 0) return [];
+    const { data, error } = await this.client.rpc('season_trophies', { p_players: ids });
+    readError(error);
+    return (data ?? []) as Trophy[];
   }
 
   /** Reads player_stats rows by player id (public; see the player stats migration). */

@@ -2,10 +2,10 @@
  * The Leaderboards tab's rules, kept free of the DOM and the network so they
  * can be tested on their own:
  *
- * - the boards the tab offers (top rated, most wins, this week's climbers,
- *   win streaks),
+ * - the boards the tab offers (this season, top rated, most wins, this
+ *   week's climbers, win streaks),
  * - ranks that share a place on a tie ("1, 2, 2, 4"),
- * - this week's climbers, added up from the public rating_history rows,
+ * - the time window of the "This week" board,
  * - a player's win rate and how many ranked matches they still need to be
  *   listed,
  * - when a win streak earns the flame next to a name.
@@ -13,19 +13,25 @@
  * Who is listed at all follows rating.ts: a player appears on the rating and
  * wins boards after LEADERBOARD_MIN_MATCHES rated matches. The climbers board
  * lists anyone who gained rating this week, so a newcomer can show up there
- * from their first ranked match.
+ * from their first ranked match. The season board follows seasons.ts.
  */
 import type { Profile } from './protocol';
 import { LEADERBOARD_MIN_MATCHES } from './rating';
+import { SEASON_MIN_MATCHES } from './seasons';
 
 /** Days counted by the climbers board. */
 export const CLIMB_WINDOW_DAYS = 7;
 
 /** The boards on the Leaderboards tab. */
-export type BoardKind = 'rating' | 'wins' | 'climbers' | 'streaks';
+export type BoardKind = 'season' | 'rating' | 'wins' | 'climbers' | 'streaks';
 
 /** Each board's tab label and the one-line explanation shown under the tabs. */
 export const BOARDS: Record<BoardKind, { label: string; blurb: string }> = {
+  season: {
+    label: 'Season',
+    blurb: `Rating gained in ranked matches this month, among players with ${SEASON_MIN_MATCHES} or more. `
+      + 'The top three keep a trophy when the month ends.',
+  },
   rating: {
     label: 'Top rated',
     blurb: `Highest rating among players with ${LEADERBOARD_MIN_MATCHES} or more ranked matches.`,
@@ -61,46 +67,20 @@ export function isHotStreak(streak: number): boolean {
   return streak >= HOT_STREAK;
 }
 
-/** One row of rating_history, as read by the tab (see the rating overhaul migration). */
-export interface RatingChange {
+/** A player's rating gain over a time window (one row of the rating_gains database function). */
+export interface Gain {
   player: string;
-  rating_before: number;
-  rating_after: number;
-  /** When the match was rated (ISO 8601). */
-  created_at: string;
-}
-
-/** A player's rating gain over the climbers window. */
-export interface Climb {
-  player: string;
-  /** Net rating points gained (always positive on the board). */
+  /** Net rating points gained (negative for a loss of rating). */
   gain: number;
   /** Rated matches played in the window. */
   matches: number;
+  /** Place among everyone counted; tied gains share a place. */
+  place: number;
 }
 
 /** The start of the climbers window that ends at `now`. */
 export function climbWindowStart(now: Date): Date {
   return new Date(now.getTime() - CLIMB_WINDOW_DAYS * 24 * 60 * 60 * 1000);
-}
-
-/**
- * Adds up each player's rating changes and returns those who gained,
- * biggest gain first (more matches first on a tie, then by id so the order
- * is stable), at most `limit` of them.
- */
-export function climbers(changes: readonly RatingChange[], limit: number): Climb[] {
-  const byPlayer = new Map<string, Climb>();
-  for (const c of changes) {
-    const climb = byPlayer.get(c.player) ?? { player: c.player, gain: 0, matches: 0 };
-    climb.gain += c.rating_after - c.rating_before;
-    climb.matches += 1;
-    byPlayer.set(c.player, climb);
-  }
-  return [...byPlayer.values()]
-    .filter((c) => c.gain > 0)
-    .sort((a, b) => b.gain - a.gain || b.matches - a.matches || a.player.localeCompare(b.player))
-    .slice(0, limit);
 }
 
 /**
